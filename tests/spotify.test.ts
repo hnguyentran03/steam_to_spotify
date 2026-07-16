@@ -1,0 +1,120 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  clearTokenCache,
+  getAlbumTracks,
+  getTrackPopularities,
+  searchAlbums,
+  SpotifyError,
+} from '@/lib/spotify';
+
+const fetchMock = vi.fn();
+
+function jsonResponse(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
+  return {
+    ok: status < 400,
+    status,
+    headers: { get: (k: string) => headers[k] ?? null },
+    json: async () => body,
+  } as unknown as Response;
+}
+
+const TOKEN = { access_token: 'tok-1', token_type: 'Bearer', expires_in: 3600 };
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  clearTokenCache();
+  vi.stubGlobal('fetch', fetchMock);
+  process.env.SPOTIFY_CLIENT_ID = 'id';
+  process.env.SPOTIFY_CLIENT_SECRET = 'secret';
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('token handling', () => {
+  it('fetches a token once and reuses it across calls', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } }))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } }));
+    await searchAlbums('hades soundtrack');
+    await searchAlbums('celeste soundtrack');
+    const tokenCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes('accounts.spotify.com')
+    );
+    expect(tokenCalls).toHaveLength(1);
+  });
+
+  it('refreshes the token and retries once on 401', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN)) // initial token
+      .mockResolvedValueOnce(jsonResponse({}, 401)) // stale
+      .mockResolvedValueOnce(jsonResponse({ ...TOKEN, access_token: 'tok-2' })) // refresh
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } })); // retry OK
+    await expect(searchAlbums('hades')).resolves.toEqual([]);
+  });
+
+  it('retries once on 429 honoring Retry-After', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({}, 429, { 'Retry-After': '0' }))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } }));
+    await expect(searchAlbums('hades')).resolves.toEqual([]);
+  });
+
+  it('throws SpotifyError on persistent failure', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({}, 500));
+    await expect(searchAlbums('hades')).rejects.toBeInstanceOf(SpotifyError);
+  });
+});
+
+describe('searchAlbums', () => {
+  it('returns album items and encodes the query', async () => {
+    const album = { id: 'a1', name: 'Hades OST', album_type: 'album', artists: [], images: [], external_urls: { spotify: '' } };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [album] } }));
+    const result = await searchAlbums('hades original soundtrack');
+    expect(result).toEqual([album]);
+    const searchUrl = String(fetchMock.mock.calls[1][0]);
+    expect(searchUrl).toContain('type=album');
+    expect(searchUrl).toContain(encodeURIComponent('hades original soundtrack'));
+  });
+});
+
+describe('getAlbumTracks', () => {
+  it('follows pagination', async () => {
+    const t = (id: string) => ({ id, name: id, duration_ms: 1000, artists: [], external_urls: { spotify: '' } });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [t('t1')], next: 'https://api.spotify.com/v1/albums/a1/tracks?offset=50&limit=50' })
+      )
+      .mockResolvedValueOnce(jsonResponse({ items: [t('t2')], next: null }));
+    const tracks = await getAlbumTracks('a1');
+    expect(tracks.map((x) => x.id)).toEqual(['t1', 't2']);
+  });
+});
+
+describe('getTrackPopularities', () => {
+  it('chunks ids by 50 and maps popularity', async () => {
+    const ids = Array.from({ length: 60 }, (_, i) => `t${i}`);
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(
+        jsonResponse({ tracks: ids.slice(0, 50).map((id) => ({ id, popularity: 5 })) })
+      )
+      .mockResolvedValueOnce(
+        jsonResponse({ tracks: ids.slice(50).map((id) => ({ id, popularity: 9 })) })
+      );
+    const map = await getTrackPopularities(ids);
+    expect(map.size).toBe(60);
+    expect(map.get('t0')).toBe(5);
+    expect(map.get('t59')).toBe(9);
+    const trackCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/tracks?ids='));
+    expect(trackCalls).toHaveLength(2);
+  });
+});
