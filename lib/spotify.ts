@@ -62,7 +62,9 @@ async function spotifyFetch(path: string, retried = false): Promise<unknown> {
     return spotifyFetch(path, true);
   }
   if (res.status === 429 && !retried) {
-    const seconds = Math.min(Number(res.headers.get('Retry-After') ?? '1') || 1, 10);
+    const raw = res.headers.get('Retry-After');
+    const parsed = raw === null ? 1 : Number(raw);
+    const seconds = Math.min(Number.isFinite(parsed) ? Math.max(parsed, 0) : 1, 10);
     await new Promise((r) => setTimeout(r, seconds * 1000));
     return spotifyFetch(path, true);
   }

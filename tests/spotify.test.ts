@@ -60,7 +60,10 @@ describe('token handling', () => {
       .mockResolvedValueOnce(jsonResponse(TOKEN))
       .mockResolvedValueOnce(jsonResponse({}, 429, { 'Retry-After': '0' }))
       .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } }));
+    const start = Date.now();
     await expect(searchAlbums('hades')).resolves.toEqual([]);
+    const elapsed = Date.now() - start;
+    expect(elapsed).toBeLessThan(500);
   });
 
   it('throws SpotifyError on persistent failure', async () => {
