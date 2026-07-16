@@ -1,8 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import type { SteamGame } from '@/lib/types';
+import type { GameMatch, SteamGame, TracksPerGame } from '@/lib/types';
+import { chunk } from '@/lib/chunk';
 import GameList from './GameList';
+import ReviewScreen from './ReviewScreen';
 import SteamIdForm from './SteamIdForm';
 
 type Step = 'input' | 'games' | 'matching' | 'review' | 'results';
@@ -13,6 +15,8 @@ export default function Wizard() {
   const [busy, setBusy] = useState(false);
   const [games, setGames] = useState<SteamGame[]>([]);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [matches, setMatches] = useState<GameMatch[]>([]);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
 
   async function loadGames(steamInput: string) {
     setBusy(true);
@@ -47,6 +51,38 @@ export default function Wizard() {
     });
   }
 
+  async function runMatching() {
+    const chosen = games.filter((g) => selected.has(g.appId));
+    setStep('matching');
+    setError(null);
+    setProgress({ done: 0, total: chosen.length });
+    const all: GameMatch[] = [];
+    for (const group of chunk(chosen, 5)) {
+      try {
+        const res = await fetch('/api/spotify/match', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ games: group.map((g) => g.name) }),
+        });
+        if (!res.ok) throw new Error(`match request failed: ${res.status}`);
+        const data = await res.json();
+        all.push(...data.results);
+      } catch {
+        all.push(...group.map((g) => ({ gameName: g.name, candidates: [], error: true })));
+      }
+      setProgress((p) => ({ ...p, done: Math.min(p.done + group.length, p.total) }));
+    }
+    setMatches(all);
+    setStep('review');
+  }
+
+  async function generateTracks(
+    selections: { gameName: string; albumId: string; albumName: string }[],
+    mode: TracksPerGame
+  ) {
+    console.log('generateTracks (Task 13)', selections, mode);
+  }
+
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
       {error && (
@@ -61,11 +97,26 @@ export default function Wizard() {
           selected={selected}
           onToggle={toggleGame}
           onSetAll={(on) => setSelected(on ? new Set(games.map((g) => g.appId)) : new Set())}
-          onContinue={() => setStep('matching')}
+          onContinue={runMatching}
         />
       )}
-      {step === 'matching' && <p>Matching soundtracks… (coming in Task 12)</p>}
-      {step === 'review' && <p>Review (coming in Task 12)</p>}
+      {step === 'matching' && (
+        <div className="flex flex-col gap-2">
+          <p>Searching Spotify for official soundtracks…</p>
+          <div className="h-2 w-full overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800">
+            <div
+              className="h-full bg-emerald-600 transition-all"
+              style={{ width: progress.total ? `${(progress.done / progress.total) * 100}%` : '0%' }}
+            />
+          </div>
+          <p className="text-sm text-zinc-500">
+            {progress.done} / {progress.total} games
+          </p>
+        </div>
+      )}
+      {step === 'review' && (
+        <ReviewScreen matches={matches} busy={busy} onGenerate={generateTracks} />
+      )}
       {step === 'results' && <p>Results (coming in Task 13)</p>}
     </div>
   );
