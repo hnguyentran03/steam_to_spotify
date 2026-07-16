@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Steam → Spotify OST Playlist
 
-## Getting Started
+Enter a Steam ID → find every game played more than 20 hours → match each game
+to its official soundtrack on Spotify → export a track list with Spotify links.
 
-First, run the development server:
+Built with Next.js (App Router) + TypeScript. No database, no user login:
+Spotify is accessed with app-level client credentials only.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+## Setup
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+1. `npm install`
+2. Copy `.env.example` to `.env.local` and fill in:
+   - `STEAM_API_KEY` — https://steamcommunity.com/dev/apikey
+   - `SPOTIFY_CLIENT_ID` / `SPOTIFY_CLIENT_SECRET` — create an app at
+     https://developer.spotify.com/dashboard
+3. `npm run dev` → http://localhost:3000
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+Your Steam profile's **Game details** must be public
+(Profile → Edit Profile → Privacy Settings).
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Tests
 
-## Learn More
+`npm test` (Vitest) — matcher heuristics, Steam/Spotify clients, API routes.
 
-To learn more about Next.js, take a look at the following resources:
+## How matching works
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Spotify has no "official soundtrack" flag, so each game is searched as
+"<name> original soundtrack" / "<name> soundtrack" and candidates are scored:
+title must contain the game name; official-soundtrack keywords score higher;
+tribute/cover/piano/8-bit albums are disqualified. A review screen lets you
+swap, exclude, or manually search before exporting.
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Future work
 
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- Create a shareable playlist on a bot Spotify account
+  (second `PlaylistDelivery` implementation in `lib/delivery/`).
+- Cache game → OST matches across users.

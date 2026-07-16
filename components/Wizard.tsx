@@ -1,9 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import type { GameMatch, SteamGame, TracksPerGame } from '@/lib/types';
+import type { GameMatch, SteamGame, Track, TracksPerGame } from '@/lib/types';
 import { chunk } from '@/lib/chunk';
+import { trackListExport } from '@/lib/delivery/track-list-export';
 import GameList from './GameList';
+import ResultsView from './ResultsView';
 import ReviewScreen from './ReviewScreen';
 import SteamIdForm from './SteamIdForm';
 
@@ -17,6 +19,7 @@ export default function Wizard() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [matches, setMatches] = useState<GameMatch[]>([]);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [result, setResult] = useState<{ text: string; tracks: Track[] } | null>(null);
 
   async function loadGames(steamInput: string) {
     setBusy(true);
@@ -80,7 +83,33 @@ export default function Wizard() {
     selections: { gameName: string; albumId: string; albumName: string }[],
     mode: TracksPerGame
   ) {
-    console.log('generateTracks (Task 13)', selections, mode);
+    setBusy(true);
+    setError(null);
+    try {
+      const tracks: Track[] = [];
+      for (const group of chunk(selections, 5)) {
+        const res = await fetch('/api/spotify/tracks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ selections: group, mode }),
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setError(data.error ?? 'Failed to fetch tracks. Try again.');
+          return;
+        }
+        tracks.push(...data.tracks);
+      }
+      // Delivery abstraction: swap trackListExport for a bot-account
+      // playlist implementation later without touching this flow.
+      const delivered = await trackListExport.deliver(tracks);
+      setResult({ text: delivered.text, tracks });
+      setStep('results');
+    } catch {
+      setError('Network error — please try again.');
+    } finally {
+      setBusy(false);
+    }
   }
 
   return (
@@ -117,7 +146,20 @@ export default function Wizard() {
       {step === 'review' && (
         <ReviewScreen matches={matches} busy={busy} onGenerate={generateTracks} />
       )}
-      {step === 'results' && <p>Results (coming in Task 13)</p>}
+      {step === 'results' && result && (
+        <ResultsView
+          text={result.text}
+          tracks={result.tracks}
+          onRestart={() => {
+            setResult(null);
+            setMatches([]);
+            setGames([]);
+            setSelected(new Set());
+            setError(null);
+            setStep('input');
+          }}
+        />
+      )}
     </div>
   );
 }
