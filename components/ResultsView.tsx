@@ -10,7 +10,7 @@ interface Props {
 }
 
 export default function ResultsView({ text, tracks, onRestart }: Props) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
 
   const byGame = new Map<string, Track[]>();
   for (const t of tracks) {
@@ -20,9 +20,14 @@ export default function ResultsView({ text, tracks, onRestart }: Props) {
   }
 
   async function copy() {
-    await navigator.clipboard.writeText(text);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied('copied');
+      setTimeout(() => setCopied('idle'), 2000);
+    } catch {
+      setCopied('failed');
+      setTimeout(() => setCopied('idle'), 4000);
+    }
   }
 
   return (
@@ -36,7 +41,11 @@ export default function ResultsView({ text, tracks, onRestart }: Props) {
             onClick={copy}
             className="rounded bg-emerald-600 px-4 py-2 text-sm font-medium text-white"
           >
-            {copied ? 'Copied!' : 'Copy track list'}
+            {copied === 'copied'
+              ? 'Copied!'
+              : copied === 'failed'
+                ? 'Copy failed — select the text manually'
+                : 'Copy track list'}
           </button>
           <button
             onClick={onRestart}

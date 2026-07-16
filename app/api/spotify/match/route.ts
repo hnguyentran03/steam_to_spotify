@@ -4,6 +4,8 @@ import { normalizeGameName } from '@/lib/normalize';
 import { searchAlbums } from '@/lib/spotify';
 import type { GameMatch } from '@/lib/types';
 
+export const maxDuration = 60;
+
 const MAX_GAMES = 10;
 
 export async function POST(req: Request) {
@@ -25,8 +27,10 @@ export async function POST(req: Request) {
   for (const gameName of games as string[]) {
     try {
       const q = normalizeGameName(gameName);
-      const primary = await searchAlbums(`${q} original soundtrack`);
-      const secondary = await searchAlbums(`${q} soundtrack`);
+      const [primary, secondary] = await Promise.all([
+        searchAlbums(`${q} original soundtrack`),
+        searchAlbums(`${q} soundtrack`),
+      ]);
       results.push({ gameName, candidates: rankAlbums(gameName, [...primary, ...secondary]) });
     } catch (err) {
       console.error(`match failed for "${gameName}":`, err);

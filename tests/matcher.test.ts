@@ -60,6 +60,19 @@ describe('scoreAlbum', () => {
     expect(strong).toBeGreaterThan(weak);
     expect(weak).toBeGreaterThan(bare);
   });
+
+  it('does not match across word boundaries (Rust vs Trust Issues)', () => {
+    expect(scoreAlbum('Rust', album('Trust Issues'))).toBe(0);
+  });
+
+  it('scores via the token-overlap branch when tokens are present but not contiguous', () => {
+    const score = scoreAlbum(
+      'The Witcher 3: Wild Hunt',
+      album('Wild Hunt: The Witcher 3 Original Soundtrack')
+    );
+    expect(score).toBeGreaterThanOrEqual(CONFIDENCE_FLOOR);
+    expect(score).toBe(40 + 30 + 10);
+  });
 });
 
 describe('rankAlbums', () => {

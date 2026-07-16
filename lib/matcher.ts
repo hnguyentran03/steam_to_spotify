@@ -27,7 +27,7 @@ export function scoreAlbum(gameName: string, album: SpotifyAlbum): number {
   if (gameTokens.length === 0) return 0;
 
   let score = 0;
-  if (titleTokens.join(' ').includes(gameTokens.join(' '))) {
+  if (` ${titleTokens.join(' ')} `.includes(` ${gameTokens.join(' ')} `)) {
     score += 50;
   } else {
     const titleSet = new Set(titleTokens);

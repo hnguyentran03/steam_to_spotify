@@ -152,6 +152,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     <input
                       name="q"
                       placeholder={`Search Spotify albums for ${m.gameName}…`}
+                      aria-label={`Search Spotify albums for ${m.gameName}`}
                       className="flex-1 rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
                     />
                     <button

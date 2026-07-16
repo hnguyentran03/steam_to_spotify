@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { getAlbumTracks, getTrackPopularities } from '@/lib/spotify';
 import type { Track, TracksPerGame } from '@/lib/types';
 
+export const maxDuration = 60;
+
 const MAX_SELECTIONS = 10;
 const MODES: TracksPerGame[] = ['one', 'top5', 'all'];
 
