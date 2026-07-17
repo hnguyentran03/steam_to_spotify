@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetCache } from '@/lib/cache';
 import {
   clearTokenCache,
   getAlbumTracks,
@@ -21,6 +22,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 const TOKEN = { access_token: 'tok-1', token_type: 'Bearer', expires_in: 3600 };
 
 beforeEach(() => {
+  resetCache(':memory:');
   fetchMock.mockReset();
   clearTokenCache();
   vi.stubGlobal('fetch', fetchMock);
@@ -30,6 +32,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe('token handling', () => {
@@ -201,5 +204,51 @@ describe('playlist creation (bot account)', () => {
     const { createPlaylist } = await import('@/lib/spotify');
     await expect(createPlaylist('x', 'y')).rejects.toMatchObject({ status: 500 });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+const ALBUM = {
+  id: 'a1',
+  name: 'Hades Original Soundtrack',
+  album_type: 'album',
+  artists: [{ name: 'Darren Korb' }],
+  images: [{ url: 'https://i.scdn.co/img', width: 640 }],
+  external_urls: { spotify: 'https://open.spotify.com/album/a1' },
+};
+
+describe('search caching', () => {
+  it('serves repeated searches from cache without refetching', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [ALBUM] } }));
+    await expect(searchAlbums('hades soundtrack')).resolves.toEqual([ALBUM]);
+    await expect(searchAlbums('hades soundtrack')).resolves.toEqual([ALBUM]);
+    const searchCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/v1/search'));
+    expect(searchCalls).toHaveLength(1);
+  });
+
+  it('caches empty results only for the short negative-cache window', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-17T00:00:00Z'));
+    fetchMock.mockImplementation(async (url: unknown) =>
+      String(url).includes('accounts.spotify.com')
+        ? jsonResponse(TOKEN)
+        : jsonResponse({ albums: { items: [] } })
+    );
+    await searchAlbums('obscure game soundtrack');
+    await searchAlbums('obscure game soundtrack'); // within 6h: served from cache
+    vi.setSystemTime(new Date('2026-07-17T07:00:00Z')); // past the 6h TTL
+    await searchAlbums('obscure game soundtrack'); // refetches
+    const searchCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/v1/search'));
+    expect(searchCalls).toHaveLength(2);
+  });
+
+  it('does not cache failed searches', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({}, 500))
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [ALBUM] } }));
+    await expect(searchAlbums('hades soundtrack')).rejects.toThrow(SpotifyError);
+    await expect(searchAlbums('hades soundtrack')).resolves.toEqual([ALBUM]);
   });
 });

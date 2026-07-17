@@ -1,8 +1,13 @@
+import { cacheGet, cacheSet } from './cache';
 import { chunk } from './chunk';
 
 // Spotify IDs are base-62. Rejecting anything else keeps client-supplied ids
 // from smuggling path or query syntax into upstream API URLs.
 export const SPOTIFY_ID = /^[A-Za-z0-9]{1,64}$/;
+
+const SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
+// Shorter window for empty results so newly released OSTs surface same-day.
+const EMPTY_SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
 
 export class SpotifyError extends Error {
   constructor(
@@ -127,10 +132,15 @@ async function spotifyFetch(
 }
 
 export async function searchAlbums(query: string, limit = 10): Promise<SpotifyAlbum[]> {
+  const key = `search:${limit}:${query}`;
+  const cached = cacheGet<SpotifyAlbum[]>(key);
+  if (cached) return cached;
   const data = (await spotifyFetch(
     `/search?q=${encodeURIComponent(query)}&type=album&limit=${limit}`
   )) as { albums?: { items?: SpotifyAlbum[] } };
-  return data.albums?.items ?? [];
+  const items = data.albums?.items ?? [];
+  cacheSet(key, items, items.length === 0 ? EMPTY_SEARCH_TTL_MS : SEARCH_TTL_MS);
+  return items;
 }
 
 // Follow the pagination cursor only if it genuinely points back at the
