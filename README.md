@@ -49,7 +49,3 @@ tribute/cover/piano/8-bit albums are disqualified. A review screen lets you
 pick multiple albums per game (e.g. base OST + DLC), exclude games, or
 manually search for more albums before exporting. On the results screen,
 individual tracks can be unticked before copying the list.
-
-## Future work
-
-- Cache game → OST matches across users.
