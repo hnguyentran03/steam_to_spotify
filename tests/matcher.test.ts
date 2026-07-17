@@ -65,6 +65,32 @@ describe('scoreAlbum', () => {
     expect(scoreAlbum('Rust', album('Trust Issues'))).toBe(0);
   });
 
+  it("treats 'SOUND TRACK' spelled as two words as a strong keyword", () => {
+    const score = scoreAlbum('ELDEN RING', album('ELDEN RING ORIGINAL SOUND TRACK'));
+    expect(score).toBeGreaterThanOrEqual(CONFIDENT);
+    expect(score).toBe(50 + 30 + 10);
+  });
+
+  it('ranks the exact-title OST above sequel/DLC albums that contain the game name', () => {
+    const main = scoreAlbum('ELDEN RING', album('ELDEN RING ORIGINAL SOUND TRACK'));
+    const sequel = scoreAlbum('ELDEN RING', album('ELDEN RING NIGHTREIGN Original Soundtrack'));
+    const dlc = scoreAlbum('ELDEN RING', album('ELDEN RING SHADOW OF THE ERDTREE ORIGINAL SOUND TRACK'));
+    expect(main).toBeGreaterThan(sequel);
+    expect(sequel).toBeGreaterThan(dlc);
+  });
+
+  it('ranks the flagship album above numbered volumes', () => {
+    const vol1 = scoreAlbum('Terraria', album('Terraria (Soundtrack)'));
+    const vol5 = scoreAlbum('Terraria', album('Terraria, Vol. 5 (Original Soundtrack)'));
+    expect(vol1).toBeGreaterThan(vol5);
+  });
+
+  it('pushes fan/mod albums with many extra tokens down toward the floor', () => {
+    const mod = scoreAlbum('Terraria', album('Terraria Calamity Mod ALT Original Soundtrack (Vol 1)'));
+    const vol5 = scoreAlbum('Terraria', album('Terraria, Vol. 5 (Original Soundtrack)'));
+    expect(mod).toBeLessThan(vol5);
+  });
+
   it('scores via the token-overlap branch when tokens are present but not contiguous', () => {
     const score = scoreAlbum(
       'The Witcher 3: Wild Hunt',
@@ -76,7 +102,7 @@ describe('scoreAlbum', () => {
 });
 
 describe('rankAlbums', () => {
-  it('sorts by score, drops sub-floor candidates, dedupes ids, caps at 3', () => {
+  it('sorts by score, drops sub-floor candidates, dedupes ids, caps at 5', () => {
     const albums = [
       album('Hades', 'X', 'album', 'bare'),
       album('Hades Original Soundtrack', 'Darren Korb', 'album', 'official'),
@@ -84,9 +110,12 @@ describe('rankAlbums', () => {
       album('Hades Piano Collections', 'Tribute Band', 'album', 'piano'),
       album('Hades Original Soundtrack', 'Darren Korb', 'album', 'official'), // dupe id
       album('Hades OST Vol 2', 'Darren Korb', 'compilation', 'vol2'),
+      album('Hades (Original Game Soundtrack)', 'Darren Korb', 'album', 'ogs'),
+      album('Hades Original Score', 'Darren Korb', 'album', 'score'),
     ];
     const ranked = rankAlbums('Hades', albums);
-    expect(ranked.length).toBeLessThanOrEqual(3);
+    expect(ranked).toHaveLength(5);
+    expect(ranked.find((c) => c.albumId === 'vol2')).toBeUndefined(); // lowest scorer cut by cap
     expect(ranked[0].albumId).toBe('official');
     expect(ranked.every((c) => c.score >= CONFIDENCE_FLOOR)).toBe(true);
     expect(ranked.filter((c) => c.albumId === 'official')).toHaveLength(1);

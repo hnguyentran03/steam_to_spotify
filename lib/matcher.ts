@@ -7,8 +7,21 @@ export const CONFIDENT = 60;
 
 const DISQUALIFIER =
   /\b(tribute|covers?|piano|lullab(?:y|ies)|8[\s-]?bit|karaoke|made famous by|in the style of)\b/i;
-const STRONG_KEYWORD = /\boriginal (game )?soundtrack\b|\bofficial (game )?soundtrack\b/i;
-const WEAK_KEYWORD = /\b(soundtrack|ost|original score|music from)\b/i;
+// "sound[\s-]?track" because official releases spell it both ways
+// (e.g. FromSoftware's "ELDEN RING ORIGINAL SOUND TRACK").
+const STRONG_KEYWORD = /\b(original|official) ((video )?game )?sound[\s-]?track\b/i;
+const WEAK_KEYWORD = /\b(sound[\s-]?track|ost|original score|music from)\b/i;
+
+// Title tokens that don't distinguish one release from another. Anything else
+// beyond the game's own tokens (sequel names, "Vol. 5", mod names) drags the
+// score down so the exact-title album ranks first.
+const NOISE_TOKENS = new Set([
+  'original', 'official', 'game', 'video', 'soundtrack', 'sound', 'track',
+  'ost', 'score', 'music', 'from', 'the', 'a', 'an', 'of', 'and',
+]);
+const EXTRA_TOKEN_PENALTY = 10;
+const MAX_EXTRA_PENALTY = 30;
+const MAX_CANDIDATES = 5;
 
 function tokens(s: string): string[] {
   return s
@@ -40,7 +53,11 @@ export function scoreAlbum(gameName: string, album: SpotifyAlbum): number {
   else if (WEAK_KEYWORD.test(album.name)) score += 20;
 
   if (album.album_type === 'album') score += 10;
-  return score;
+
+  const gameSet = new Set(gameTokens);
+  const extras = titleTokens.filter((t) => !gameSet.has(t) && !NOISE_TOKENS.has(t)).length;
+  score -= Math.min(extras * EXTRA_TOKEN_PENALTY, MAX_EXTRA_PENALTY);
+  return Math.max(score, 0);
 }
 
 export function toCandidate(album: SpotifyAlbum, score: number): AlbumCandidate {
@@ -64,5 +81,5 @@ export function rankAlbums(gameName: string, albums: SpotifyAlbum[]): AlbumCandi
     const score = scoreAlbum(gameName, album);
     if (score >= CONFIDENCE_FLOOR) candidates.push(toCandidate(album, score));
   }
-  return candidates.sort((a, b) => b.score - a.score).slice(0, 3);
+  return candidates.sort((a, b) => b.score - a.score).slice(0, MAX_CANDIDATES);
 }
