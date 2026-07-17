@@ -45,6 +45,9 @@ next-env.d.ts
 # Local docs/specs
 docs/
 
+# OST cache database
+.data/
+
 # Claude Code local settings
 .claude/settings.local.json
 CLAUDE.md
