@@ -27,8 +27,10 @@ Your Steam profile's **Game details** must be public
 Spotify has no "official soundtrack" flag, so each game is searched as
 "<name> original soundtrack" / "<name> soundtrack" and candidates are scored:
 title must contain the game name; official-soundtrack keywords score higher;
+extra title words (sequels, "Vol. 5", mod names) score lower;
 tribute/cover/piano/8-bit albums are disqualified. A review screen lets you
-swap, exclude, or manually search before exporting.
+pick multiple albums per game (e.g. base OST + DLC), exclude games, or
+manually search for more albums before exporting.
 
 ## Future work
 

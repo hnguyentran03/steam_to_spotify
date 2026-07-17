@@ -5,7 +5,7 @@ import { CONFIDENT } from '@/lib/matcher';
 import type { AlbumCandidate, GameMatch, TracksPerGame } from '@/lib/types';
 
 interface RowState {
-  albumId: string | null; // null = excluded
+  albumIds: string[]; // checked albums; empty = game excluded
   candidates: AlbumCandidate[];
   searchOpen: boolean;
   searchBusy: boolean;
@@ -22,13 +22,13 @@ interface Props {
 }
 
 export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
-  const [mode, setMode] = useState<TracksPerGame>('top5');
+  const [mode, setMode] = useState<TracksPerGame>('all');
   const [rows, setRows] = useState<Record<string, RowState>>(() =>
     Object.fromEntries(
       matches.map((m) => [
         m.gameName,
         {
-          albumId: m.candidates[0]?.albumId ?? null,
+          albumIds: m.candidates[0] ? [m.candidates[0].albumId] : [],
           candidates: m.candidates,
           searchOpen: m.candidates.length === 0,
           searchBusy: false,
@@ -42,6 +42,16 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
     setRows((prev) => ({ ...prev, [game]: { ...prev[game], ...patch } }));
   }
 
+  function toggleAlbum(game: string, albumId: string) {
+    setRows((prev) => {
+      const row = prev[game];
+      const albumIds = row.albumIds.includes(albumId)
+        ? row.albumIds.filter((id) => id !== albumId)
+        : [...row.albumIds, albumId];
+      return { ...prev, [game]: { ...row, albumIds } };
+    });
+  }
+
   async function manualSearch(game: string, query: string) {
     if (!query.trim()) return;
     patchRow(game, { searchBusy: true });
@@ -49,10 +59,20 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
       const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(query.trim())}`);
       if (!res.ok) throw new Error('search failed');
       const data = await res.json();
-      patchRow(game, {
-        candidates: data.candidates,
-        albumId: data.candidates[0]?.albumId ?? null,
-        error: false,
+      // Merge search results into the existing candidates so users can add
+      // DLC/extra albums without losing what's already checked.
+      setRows((prev) => {
+        const row = prev[game];
+        const seen = new Set(row.candidates.map((c) => c.albumId));
+        const merged = [
+          ...row.candidates,
+          ...(data.candidates as AlbumCandidate[]).filter((c) => !seen.has(c.albumId)),
+        ];
+        const albumIds =
+          row.albumIds.length === 0 && data.candidates[0]
+            ? [data.candidates[0].albumId]
+            : row.albumIds;
+        return { ...prev, [game]: { ...row, candidates: merged, albumIds, error: false } };
       });
     } catch {
       patchRow(game, { error: true });
@@ -61,17 +81,19 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
     }
   }
 
-  const included = Object.entries(rows).filter(([, r]) => r.albumId !== null);
+  const included = Object.entries(rows).filter(([, r]) => r.albumIds.length > 0);
+  const albumCount = included.reduce((n, [, r]) => n + r.albumIds.length, 0);
   const needsAttention = matches.filter((m) => {
     const top = m.candidates[0];
     return m.error || !top || top.score < CONFIDENT;
   }).length;
 
   function submit() {
-    const selections = included.map(([gameName, r]) => {
-      const album = r.candidates.find((c) => c.albumId === r.albumId)!;
-      return { gameName, albumId: album.albumId, albumName: album.albumName };
-    });
+    const selections = included.flatMap(([gameName, r]) =>
+      r.candidates
+        .filter((c) => r.albumIds.includes(c.albumId))
+        .map((c) => ({ gameName, albumId: c.albumId, albumName: c.albumName }))
+    );
     onGenerate(selections, mode);
   }
 
@@ -89,8 +111,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
       <ul className="flex flex-col gap-3">
         {matches.map((m) => {
           const row = rows[m.gameName];
-          const selectedAlbum = row.candidates.find((c) => c.albumId === row.albumId);
-          const excluded = row.albumId === null;
+          const excluded = row.albumIds.length === 0;
           return (
             <li
               key={m.gameName}
@@ -106,7 +127,11 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     disabled={row.candidates.length === 0}
                     onChange={() =>
                       patchRow(m.gameName, {
-                        albumId: excluded ? (row.candidates[0]?.albumId ?? null) : null,
+                        albumIds: excluded
+                          ? row.candidates[0]
+                            ? [row.candidates[0].albumId]
+                            : []
+                          : [],
                       })
                     }
                   />
@@ -115,24 +140,27 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
               </div>
 
               {row.candidates.length > 0 ? (
-                <div className="mt-2 flex items-center gap-3">
-                  {selectedAlbum?.imageUrl && (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={selectedAlbum.imageUrl} alt="" className="h-12 w-12 rounded" />
-                  )}
-                  <select
-                    className="flex-1 rounded border border-zinc-300 px-2 py-1 dark:border-zinc-700 dark:bg-zinc-900"
-                    value={row.albumId ?? ''}
-                    disabled={excluded}
-                    onChange={(e) => patchRow(m.gameName, { albumId: e.target.value })}
-                  >
-                    {row.candidates.map((c) => (
-                      <option key={c.albumId} value={c.albumId}>
-                        {c.albumName} — {c.artistNames.join(', ')}
-                      </option>
-                    ))}
-                  </select>
-                </div>
+                <ul className="mt-2 flex flex-col gap-1">
+                  {row.candidates.map((c) => (
+                    <li key={c.albumId}>
+                      <label className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          className="shrink-0"
+                          checked={row.albumIds.includes(c.albumId)}
+                          onChange={() => toggleAlbum(m.gameName, c.albumId)}
+                        />
+                        {c.imageUrl && (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={c.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded" />
+                        )}
+                        <span className="min-w-0 flex-1 break-words">
+                          {c.albumName} — {c.artistNames.join(', ')}
+                        </span>
+                      </label>
+                    </li>
+                  ))}
+                </ul>
               ) : (
                 <p className="mt-2 text-sm text-zinc-500">
                   No confident match found — search manually below or leave excluded.
@@ -168,7 +196,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     className="text-sm underline"
                     onClick={() => patchRow(m.gameName, { searchOpen: true })}
                   >
-                    Search manually
+                    Search for more albums
                   </button>
                 )}
               </div>
@@ -177,13 +205,13 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
         })}
       </ul>
 
-      <div className="flex items-center justify-between rounded border border-zinc-200 p-3 dark:border-zinc-800">
-        <fieldset className="flex gap-4 text-sm">
-          <legend className="sr-only">Tracks per game</legend>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-zinc-200 p-3 dark:border-zinc-800">
+        <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+          <legend className="sr-only">Tracks per album</legend>
           {(
             [
-              ['one', '1 track'],
-              ['top5', 'Top 5 tracks'],
+              ['one', '1 track per album'],
+              ['top5', 'Top 5 per album'],
               ['all', 'Full album'],
             ] as [TracksPerGame, string][]
           ).map(([value, label]) => (
@@ -198,13 +226,19 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
             </label>
           ))}
         </fieldset>
-        <button
-          onClick={submit}
-          disabled={busy || included.length === 0}
-          className="rounded bg-emerald-600 px-4 py-2 font-medium text-white disabled:opacity-50"
-        >
-          {busy ? 'Building…' : `Generate track list (${included.length} games)`}
-        </button>
+        <div className="flex flex-col items-end gap-1">
+          <span className="text-sm text-zinc-500">
+            {albumCount} album{albumCount === 1 ? '' : 's'}, {included.length} game
+            {included.length === 1 ? '' : 's'}
+          </span>
+          <button
+            onClick={submit}
+            disabled={busy || included.length === 0}
+            className="rounded bg-emerald-600 px-4 py-2 font-medium text-white disabled:opacity-50"
+          >
+            {busy ? 'Building…' : 'Generate track list'}
+          </button>
+        </div>
       </div>
     </div>
   );

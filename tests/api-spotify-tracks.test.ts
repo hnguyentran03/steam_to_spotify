@@ -65,6 +65,23 @@ describe('POST /api/spotify/tracks', () => {
     });
   });
 
+  it('supports multiple albums for the same game (base OST + DLC)', async () => {
+    const selections = [
+      { gameName: 'ELDEN RING', albumId: 'base', albumName: 'ELDEN RING ORIGINAL SOUND TRACK' },
+      { gameName: 'ELDEN RING', albumId: 'dlc', albumName: 'SHADOW OF THE ERDTREE ORIGINAL SOUND TRACK' },
+    ];
+    const res = await POST(request({ selections, mode: 'one' }));
+    const { tracks } = await res.json();
+    expect(vi.mocked(getAlbumTracks)).toHaveBeenCalledWith('base');
+    expect(vi.mocked(getAlbumTracks)).toHaveBeenCalledWith('dlc');
+    expect(tracks).toHaveLength(2);
+    expect(tracks.map((t: { albumName: string }) => t.albumName)).toEqual([
+      'ELDEN RING ORIGINAL SOUND TRACK',
+      'SHADOW OF THE ERDTREE ORIGINAL SOUND TRACK',
+    ]);
+    expect(tracks.every((t: { gameName: string }) => t.gameName === 'ELDEN RING')).toBe(true);
+  });
+
   it('400s on invalid mode', async () => {
     expect((await POST(request({ selections: [selection], mode: 'two' }))).status).toBe(400);
   });
