@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAlbumTracks, getTrackPopularities } from '@/lib/spotify';
+import { getAlbumTracks, getTrackPopularities, SpotifyError } from '@/lib/spotify';
 import type { Track, TracksPerGame } from '@/lib/types';
 
 export const maxDuration = 60;
@@ -11,6 +11,21 @@ interface Selection {
   gameName: string;
   albumId: string;
   albumName: string;
+}
+
+// Spotify denies the batch /tracks endpoint (and omits popularity) for apps
+// created under its post-Nov-2024 development-mode restrictions. Fall back to
+// album order in that case instead of failing the whole request.
+async function getTrackPopularitiesOrNull(ids: string[]): Promise<Map<string, number> | null> {
+  try {
+    return await getTrackPopularities(ids);
+  } catch (err) {
+    if (err instanceof SpotifyError && err.status === 403) {
+      console.warn('Spotify popularity lookup forbidden (403); using album order');
+      return null;
+    }
+    throw err;
+  }
 }
 
 function isSelection(x: unknown): x is Selection {
@@ -51,10 +66,11 @@ export async function POST(req: Request) {
       const items = await getAlbumTracks(sel.albumId);
       let chosen = items;
       if (mode !== 'all') {
-        const pop = await getTrackPopularities(items.map((t) => t.id));
-        chosen = [...items]
-          .sort((a, b) => (pop.get(b.id) ?? 0) - (pop.get(a.id) ?? 0))
-          .slice(0, mode === 'one' ? 1 : 5);
+        const pop = await getTrackPopularitiesOrNull(items.map((t) => t.id));
+        chosen = pop
+          ? [...items].sort((a, b) => (pop.get(b.id) ?? 0) - (pop.get(a.id) ?? 0))
+          : items;
+        chosen = chosen.slice(0, mode === 'one' ? 1 : 5);
       }
       tracks.push(
         ...chosen.map((t) => ({

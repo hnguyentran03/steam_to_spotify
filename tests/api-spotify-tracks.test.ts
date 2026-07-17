@@ -6,7 +6,7 @@ vi.mock('@/lib/spotify', async (importOriginal) => {
 });
 
 import { POST } from '@/app/api/spotify/tracks/route';
-import { getAlbumTracks, getTrackPopularities } from '@/lib/spotify';
+import { getAlbumTracks, getTrackPopularities, SpotifyError } from '@/lib/spotify';
 
 const albumTracks = [
   { id: 't1', name: 'Quiet Intro', duration_ms: 60000, artists: [{ name: 'Composer' }], external_urls: { spotify: 'https://open.spotify.com/track/t1' } },
@@ -76,6 +76,21 @@ describe('POST /api/spotify/tracks', () => {
   it('400s on more than 10 selections', async () => {
     const selections = Array.from({ length: 11 }, (_, i) => ({ ...selection, albumId: `a${i}` }));
     expect((await POST(request({ selections, mode: 'all' }))).status).toBe(400);
+  });
+
+  it("falls back to album order when Spotify forbids popularity lookups (403)", async () => {
+    vi.mocked(getTrackPopularities).mockRejectedValue(new SpotifyError(403, 'Spotify API returned 403'));
+    const res = await POST(request({ selections: [selection], mode: 'top5' }));
+    expect(res.status).toBe(200);
+    const { tracks } = await res.json();
+    expect(tracks.map((t: { trackId: string }) => t.trackId)).toEqual(['t1', 't2', 't3']);
+  });
+
+  it("mode 'one' falls back to the first album track on 403", async () => {
+    vi.mocked(getTrackPopularities).mockRejectedValue(new SpotifyError(403, 'Spotify API returned 403'));
+    const res = await POST(request({ selections: [selection], mode: 'one' }));
+    const { tracks } = await res.json();
+    expect(tracks.map((t: { trackId: string }) => t.trackId)).toEqual(['t1']);
   });
 
   it('502s when Spotify fails', async () => {
