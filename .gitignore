@@ -52,3 +52,6 @@ AGENTS.md
 
 # SDD scratch (progress ledger, briefs, reports)
 .superpowers/
+
+# Playwright MCP browser-session artifacts
+.playwright-mcp/

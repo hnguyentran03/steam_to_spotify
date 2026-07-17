@@ -3,13 +3,62 @@
 import { useState } from 'react';
 import type { GameMatch, SteamGame, Track, TracksPerGame } from '@/lib/types';
 import { chunk } from '@/lib/chunk';
-import { trackListExport } from '@/lib/delivery/track-list-export';
 import GameList from './GameList';
 import ResultsView from './ResultsView';
 import ReviewScreen from './ReviewScreen';
 import SteamIdForm from './SteamIdForm';
 
 type Step = 'input' | 'games' | 'matching' | 'review' | 'results';
+
+// The rail's color walks from Steam blue to Spotify green — the same journey
+// the user's data takes. Stops are linear interpolations between the two.
+const RAIL = [
+  { label: 'Library', color: '#66c0f4' },
+  { label: 'Games', color: '#54becc' },
+  { label: 'Match', color: '#42bda4' },
+  { label: 'Review', color: '#2fbb7c' },
+  { label: 'Tracklist', color: '#1db954' },
+];
+const STEP_INDEX: Record<Step, number> = {
+  input: 0,
+  games: 1,
+  matching: 2,
+  review: 3,
+  results: 4,
+};
+
+function StepRail({ step }: { step: Step }) {
+  const current = STEP_INDEX[step];
+  return (
+    <ol
+      aria-label="Progress"
+      className="flex gap-1.5 font-display text-[11px] font-semibold uppercase tracking-widest"
+    >
+      {RAIL.map((s, i) => {
+        const active = i === current;
+        const done = i < current;
+        return (
+          <li key={s.label} className="min-w-0 flex-1">
+            <span
+              className="block h-1"
+              style={{
+                background: done || active ? s.color : 'var(--line)',
+                opacity: done ? 0.4 : 1,
+              }}
+            />
+            <span
+              className={`mt-1.5 gap-1 ${active ? 'block whitespace-nowrap' : 'hidden truncate text-muted sm:block'}`}
+              style={active ? { color: s.color } : undefined}
+            >
+              <span className="font-mono">{String(i + 1).padStart(2, '0')}</span>{' '}
+              {s.label}
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
 
 export default function Wizard() {
   const [step, setStep] = useState<Step>('input');
@@ -20,7 +69,7 @@ export default function Wizard() {
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [matches, setMatches] = useState<GameMatch[]>([]);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [result, setResult] = useState<{ text: string; tracks: Track[] } | null>(null);
+  const [result, setResult] = useState<Track[] | null>(null);
 
   async function loadGames(steamInput: string, hours: number) {
     setBusy(true);
@@ -102,10 +151,7 @@ export default function Wizard() {
         }
         tracks.push(...data.tracks);
       }
-      // Delivery abstraction: swap trackListExport for a bot-account
-      // playlist implementation later without touching this flow.
-      const delivered = await trackListExport.deliver(tracks);
-      setResult({ text: delivered.text, tracks });
+      setResult(tracks);
       setStep('results');
     } catch {
       setError('Network error — please try again.');
@@ -115,9 +161,13 @@ export default function Wizard() {
   }
 
   return (
-    <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
+    <div className="mx-auto flex w-full max-w-2xl flex-col gap-5">
+      <StepRail step={step} />
       {error && (
-        <p role="alert" className="rounded border border-red-300 bg-red-50 px-3 py-2 text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+        <p
+          role="alert"
+          className="border-2 border-red-500/40 bg-red-500/10 px-3 py-2 text-red-300"
+        >
           {error}
         </p>
       )}
@@ -135,13 +185,24 @@ export default function Wizard() {
       {step === 'matching' && (
         <div className="flex flex-col gap-2">
           <p>Searching Spotify for official soundtracks…</p>
-          <div className="h-2 w-full overflow-hidden rounded bg-zinc-200 dark:bg-zinc-800">
+          <div className="h-4 w-full overflow-hidden border-2 border-line bg-panel p-0.5">
             <div
-              className="h-full bg-emerald-600 transition-all"
+              className="relative h-full overflow-hidden transition-all"
               style={{ width: progress.total ? `${(progress.done / progress.total) * 100}%` : '0%' }}
-            />
+            >
+              <div className="h-full bg-gradient-to-r from-steam to-spotify" />
+              {/* Segment mask: turns the smooth fill into health-bar blocks. */}
+              <div
+                aria-hidden
+                className="absolute inset-0"
+                style={{
+                  background:
+                    'repeating-linear-gradient(90deg, transparent 0 8px, var(--panel) 8px 10px)',
+                }}
+              />
+            </div>
           </div>
-          <p className="text-sm text-zinc-500">
+          <p className="font-mono text-sm text-muted">
             {progress.done} / {progress.total} games
           </p>
         </div>
@@ -151,8 +212,7 @@ export default function Wizard() {
       )}
       {step === 'results' && result && (
         <ResultsView
-          text={result.text}
-          tracks={result.tracks}
+          tracks={result}
           onRestart={() => {
             setResult(null);
             setMatches([]);

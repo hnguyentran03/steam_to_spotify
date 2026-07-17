@@ -1,6 +1,6 @@
 # Steam → Spotify OST Playlist
 
-Enter a Steam ID → find every game played more than 20 hours → match each game
+Enter a Steam ID → find every game past a playtime threshold (default 20 hours) → match each game
 to its official soundtrack on Spotify → export a track list with Spotify links.
 
 Built with Next.js (App Router) + TypeScript. No database, no user login:
@@ -30,7 +30,8 @@ title must contain the game name; official-soundtrack keywords score higher;
 extra title words (sequels, "Vol. 5", mod names) score lower;
 tribute/cover/piano/8-bit albums are disqualified. A review screen lets you
 pick multiple albums per game (e.g. base OST + DLC), exclude games, or
-manually search for more albums before exporting.
+manually search for more albums before exporting. On the results screen,
+individual tracks can be unticked before copying the list.
 
 ## Future work
 

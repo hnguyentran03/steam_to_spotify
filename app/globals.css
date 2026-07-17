@@ -1,26 +1,81 @@
 @import "tailwindcss";
 
+/* One dark theme, on purpose: Steam and Spotify are both dark products,
+   and the palette runs between their two accents. */
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --bg: #101722;
+  --panel: #18212f;
+  --line: #2a3a50;
+  --ink: #e9eef5;
+  --muted: #8ca0b8;
+  --steam: #66c0f4;
+  --spotify: #1db954;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
+  --color-bg: var(--bg);
+  --color-panel: var(--panel);
+  --color-line: var(--line);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-steam: var(--steam);
+  --color-spotify: var(--spotify);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+  --font-display: var(--font-chakra);
 }
 
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg);
+  /* Faint CRT scanlines — the one ambient texture. */
+  background-image: repeating-linear-gradient(
+    0deg,
+    rgba(255, 255, 255, 0.02) 0 1px,
+    transparent 1px 3px
+  );
+  color: var(--ink);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+::selection {
+  background: var(--spotify);
+  color: var(--bg);
+}
+
+@keyframes blink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+.blink {
+  animation: blink 1.2s step-end infinite;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--spotify);
+}
+
+:focus-visible {
+  outline: 2px solid var(--steam);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+
+  .blink {
+    animation: none;
+  }
 }

@@ -99,10 +99,10 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">
+      <h2 className="font-display text-lg font-semibold">
         Review matches — {included.length} of {matches.length} included
         {needsAttention > 0 && (
-          <span className="ml-2 text-sm font-normal text-amber-600">
+          <span className="ml-2 font-sans text-sm font-normal text-amber-400">
             {needsAttention} need attention
           </span>
         )}
@@ -115,12 +115,12 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
           return (
             <li
               key={m.gameName}
-              className={`rounded border p-3 ${excluded ? 'opacity-60' : ''} border-zinc-200 dark:border-zinc-800`}
+              className={`border-2 border-line bg-panel p-3 ${excluded ? 'opacity-50' : ''}`}
             >
               <div className="flex items-center gap-3">
-                <span className="flex-1 font-medium">{m.gameName}</span>
-                {row.error && <span className="text-sm text-red-600">match failed</span>}
-                <label className="flex items-center gap-1 text-sm">
+                <span className="flex-1 font-display font-semibold">{m.gameName}</span>
+                {row.error && <span className="text-sm text-red-400">match failed</span>}
+                <label className="flex items-center gap-1.5 text-sm text-muted">
                   <input
                     type="checkbox"
                     checked={!excluded}
@@ -143,7 +143,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                 <ul className="mt-2 flex flex-col gap-1">
                   {row.candidates.map((c) => (
                     <li key={c.albumId}>
-                      <label className="flex items-center gap-2 text-sm">
+                      <label className="flex items-center gap-2 px-1 py-0.5 text-sm hover:bg-bg/60">
                         <input
                           type="checkbox"
                           className="shrink-0"
@@ -152,17 +152,18 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                         />
                         {c.imageUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={c.imageUrl} alt="" className="h-8 w-8 shrink-0 rounded" />
+                          <img src={c.imageUrl} alt="" className="h-8 w-8 shrink-0" />
                         )}
                         <span className="min-w-0 flex-1 break-words">
-                          {c.albumName} — {c.artistNames.join(', ')}
+                          {c.albumName}
+                          <span className="text-muted"> — {c.artistNames.join(', ')}</span>
                         </span>
                       </label>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="mt-2 text-sm text-zinc-500">
+                <p className="mt-2 text-sm text-muted">
                   No confident match found — search manually below or leave excluded.
                 </p>
               )}
@@ -181,19 +182,19 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                       name="q"
                       placeholder={`Search Spotify albums for ${m.gameName}…`}
                       aria-label={`Search Spotify albums for ${m.gameName}`}
-                      className="flex-1 rounded border border-zinc-300 px-2 py-1 text-sm dark:border-zinc-700 dark:bg-zinc-900"
+                      className="flex-1 border-2 border-line bg-bg px-2 py-1 text-sm placeholder:text-muted/60"
                     />
                     <button
                       type="submit"
                       disabled={row.searchBusy}
-                      className="rounded border border-zinc-300 px-3 py-1 text-sm dark:border-zinc-700"
+                      className="border-2 border-line px-3 py-1 text-sm text-muted transition-colors hover:border-muted hover:text-ink"
                     >
                       {row.searchBusy ? '…' : 'Search'}
                     </button>
                   </form>
                 ) : (
                   <button
-                    className="text-sm underline"
+                    className="text-sm text-muted underline hover:text-ink"
                     onClick={() => patchRow(m.gameName, { searchOpen: true })}
                   >
                     Search for more albums
@@ -205,7 +206,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
         })}
       </ul>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded border border-zinc-200 p-3 dark:border-zinc-800">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-2 border-line bg-panel p-3">
         <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
           <legend className="sr-only">Tracks per album</legend>
           {(
@@ -215,7 +216,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
               ['all', 'Full album'],
             ] as [TracksPerGame, string][]
           ).map(([value, label]) => (
-            <label key={value} className="flex items-center gap-1">
+            <label key={value} className="flex items-center gap-1.5">
               <input
                 type="radio"
                 name="mode"
@@ -227,14 +228,14 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
           ))}
         </fieldset>
         <div className="flex flex-col items-end gap-1">
-          <span className="text-sm text-zinc-500">
+          <span className="font-mono text-xs text-muted">
             {albumCount} album{albumCount === 1 ? '' : 's'}, {included.length} game
             {included.length === 1 ? '' : 's'}
           </span>
           <button
             onClick={submit}
             disabled={busy || included.length === 0}
-            className="rounded bg-emerald-600 px-4 py-2 font-medium text-white disabled:opacity-50"
+            className="border-2 border-black/50 bg-spotify px-4 py-2 font-display font-semibold text-bg shadow-[3px_3px_0_rgba(0,0,0,0.5)] transition-all hover:bg-[#23d15f] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-40 disabled:shadow-none"
           >
             {busy ? 'Building…' : 'Generate track list'}
           </button>
