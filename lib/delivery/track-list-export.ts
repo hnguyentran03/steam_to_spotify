@@ -1,4 +1,4 @@
-import type { DeliveryResult, PlaylistDelivery, Track } from '../types';
+import type { PlaylistDelivery, Track } from '../types';
 
 export function formatTrackList(tracks: Track[]): string {
   const byGame = new Map<string, Track[]>();
@@ -19,8 +19,8 @@ export function formatTrackList(tracks: Track[]): string {
   return sections.join('\n\n');
 }
 
-export const trackListExport: PlaylistDelivery = {
-  async deliver(tracks: Track[]): Promise<DeliveryResult> {
-    return { kind: 'tracklist', text: formatTrackList(tracks) };
+export const trackListExport = {
+  async deliver(tracks: Track[]) {
+    return { kind: 'tracklist' as const, text: formatTrackList(tracks) };
   },
-};
+} satisfies PlaylistDelivery;

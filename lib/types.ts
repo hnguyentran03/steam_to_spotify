@@ -33,10 +33,9 @@ export interface Track {
 
 export type TracksPerGame = 'one' | 'top5' | 'all';
 
-export interface DeliveryResult {
-  kind: 'tracklist';
-  text: string;
-}
+export type DeliveryResult =
+  | { kind: 'tracklist'; text: string }
+  | { kind: 'playlist'; url: string; name: string };
 
 export interface PlaylistDelivery {
   deliver(tracks: Track[]): Promise<DeliveryResult>;

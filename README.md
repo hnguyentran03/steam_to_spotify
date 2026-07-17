@@ -1,7 +1,8 @@
 # Steam → Spotify OST Playlist
 
 Enter a Steam ID → find every game past a playtime threshold (default 20 hours) → match each game
-to its official soundtrack on Spotify → export a track list with Spotify links.
+to its official soundtrack on Spotify → get a shareable Spotify playlist, or a
+copyable track list with Spotify links.
 
 Built with Next.js (App Router) + TypeScript. No database, no user login:
 Spotify is accessed with app-level client credentials only.
@@ -17,6 +18,22 @@ Spotify is accessed with app-level client credentials only.
 
 Your Steam profile's **Game details** must be public
 (Profile → Edit Profile → Privacy Settings).
+
+### Shareable playlists (optional)
+
+The "Create Spotify playlist" button publishes the track list as a public
+playlist on a **bot account** — any Spotify account that authorizes this app
+once. To connect it:
+
+1. In the [Spotify dashboard](https://developer.spotify.com/dashboard), add
+   this redirect URI to your app: `http://127.0.0.1:3000/api/spotify/auth/callback`
+2. With the dev server running and your browser logged into the bot account,
+   visit `http://127.0.0.1:3000/api/spotify/auth/login` and approve access.
+   (Use `127.0.0.1`, not `localhost` — Spotify only allows the loopback IP.)
+3. Copy the printed `SPOTIFY_REFRESH_TOKEN` line into `.env.local` and restart.
+
+Without this, the playlist button explains it isn't set up; the copyable
+track list always works.
 
 ## Tests
 
@@ -35,6 +52,4 @@ individual tracks can be unticked before copying the list.
 
 ## Future work
 
-- Create a shareable playlist on a bot Spotify account
-  (second `PlaylistDelivery` implementation in `lib/delivery/`).
 - Cache game → OST matches across users.

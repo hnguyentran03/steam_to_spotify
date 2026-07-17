@@ -26,13 +26,14 @@ export interface SpotifyAlbumTrack {
 }
 
 let cachedToken: { value: string; expiresAt: number } | null = null;
+let cachedUserToken: { value: string; expiresAt: number } | null = null;
 
 export function clearTokenCache(): void {
   cachedToken = null;
+  cachedUserToken = null;
 }
 
-async function getToken(): Promise<string> {
-  if (cachedToken && Date.now() < cachedToken.expiresAt - 30_000) return cachedToken.value;
+async function tokenRequest(body: string): Promise<{ value: string; expiresAt: number }> {
   const id = process.env.SPOTIFY_CLIENT_ID;
   const secret = process.env.SPOTIFY_CLIENT_SECRET;
   if (!id || !secret) throw new SpotifyError(500, 'Spotify credentials are not configured');
@@ -43,30 +44,70 @@ async function getToken(): Promise<string> {
       'Content-Type': 'application/x-www-form-urlencoded',
       Authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString('base64')}`,
     },
-    body: 'grant_type=client_credentials',
+    body,
   });
   if (!res.ok) throw new SpotifyError(res.status, 'Failed to obtain Spotify token');
   const data = await res.json();
-  cachedToken = { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
+  return { value: data.access_token, expiresAt: Date.now() + data.expires_in * 1000 };
+}
+
+async function getToken(): Promise<string> {
+  if (cachedToken && Date.now() < cachedToken.expiresAt - 30_000) return cachedToken.value;
+  cachedToken = await tokenRequest('grant_type=client_credentials');
   return cachedToken.value;
 }
 
-async function spotifyFetch(path: string, retried = false): Promise<unknown> {
-  const token = await getToken();
+// The "bot account" is whichever Spotify account authorized this app once via
+// /api/spotify/auth/login; its refresh token lets the server create playlists
+// on that account. Client-credentials tokens cannot create playlists.
+export function playlistBotConfigured(): boolean {
+  return Boolean(process.env.SPOTIFY_REFRESH_TOKEN);
+}
+
+async function getUserToken(): Promise<string> {
+  if (cachedUserToken && Date.now() < cachedUserToken.expiresAt - 30_000) {
+    return cachedUserToken.value;
+  }
+  const refreshToken = process.env.SPOTIFY_REFRESH_TOKEN;
+  if (!refreshToken) throw new SpotifyError(500, 'SPOTIFY_REFRESH_TOKEN is not configured');
+  cachedUserToken = await tokenRequest(
+    `grant_type=refresh_token&refresh_token=${encodeURIComponent(refreshToken)}`
+  );
+  return cachedUserToken.value;
+}
+
+interface RequestOptions {
+  method?: 'GET' | 'POST';
+  body?: unknown;
+  asUser?: boolean; // authenticate as the bot account instead of the app
+}
+
+async function spotifyFetch(
+  path: string,
+  options: RequestOptions = {},
+  retried = false
+): Promise<unknown> {
+  const token = options.asUser ? await getUserToken() : await getToken();
   const res = await fetch(`https://api.spotify.com/v1${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    method: options.method ?? 'GET',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+    },
+    ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
 
   if (res.status === 401 && !retried) {
-    cachedToken = null;
-    return spotifyFetch(path, true);
+    if (options.asUser) cachedUserToken = null;
+    else cachedToken = null;
+    return spotifyFetch(path, options, true);
   }
   if (res.status === 429 && !retried) {
     const raw = res.headers.get('Retry-After');
     const parsed = raw === null ? 1 : Number(raw);
     const seconds = Math.min(Number.isFinite(parsed) ? Math.max(parsed, 0) : 1, 10);
     await new Promise((r) => setTimeout(r, seconds * 1000));
-    return spotifyFetch(path, true);
+    return spotifyFetch(path, options, true);
   }
   if (!res.ok) throw new SpotifyError(res.status, `Spotify API returned ${res.status}`);
   return res.json();
@@ -91,6 +132,32 @@ export async function getAlbumTracks(albumId: string): Promise<SpotifyAlbumTrack
     path = data.next ? data.next.replace('https://api.spotify.com/v1', '') : null;
   }
   return tracks;
+}
+
+export async function createPlaylist(
+  name: string,
+  description: string
+): Promise<{ id: string; url: string }> {
+  // POST /me/playlists, not /users/{id}/playlists — the latter is 403 for
+  // development-mode apps even with the right scopes (verified empirically).
+  const data = (await spotifyFetch('/me/playlists', {
+    method: 'POST',
+    asUser: true,
+    body: { name, description, public: true },
+  })) as { id: string; external_urls: { spotify: string } };
+  return { id: data.id, url: data.external_urls.spotify };
+}
+
+export async function addTracksToPlaylist(playlistId: string, trackIds: string[]): Promise<void> {
+  for (let i = 0; i < trackIds.length; i += 100) {
+    // /items, not the legacy /tracks — newer apps get 403 on /tracks
+    // (verified empirically; playlist objects also link /items).
+    await spotifyFetch(`/playlists/${playlistId}/items`, {
+      method: 'POST',
+      asUser: true,
+      body: { uris: trackIds.slice(i, i + 100).map((id) => `spotify:track:${id}`) },
+    });
+  }
 }
 
 export async function getTrackPopularities(ids: string[]): Promise<Map<string, number>> {

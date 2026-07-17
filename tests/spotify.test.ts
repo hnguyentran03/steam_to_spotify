@@ -121,3 +121,63 @@ describe('getTrackPopularities', () => {
     expect(trackCalls).toHaveLength(2);
   });
 });
+
+describe('playlist creation (bot account)', () => {
+  beforeEach(() => {
+    process.env.SPOTIFY_REFRESH_TOKEN = 'refresh-token';
+  });
+
+  afterEach(() => {
+    delete process.env.SPOTIFY_REFRESH_TOKEN;
+  });
+
+  it('creates a public playlist via the refresh-token grant and returns its url', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN)) // user token
+      .mockResolvedValueOnce(
+        jsonResponse({ id: 'p1', external_urls: { spotify: 'https://open.spotify.com/playlist/p1' } })
+      );
+    const { createPlaylist } = await import('@/lib/spotify');
+    const result = await createPlaylist('My OSTs', 'desc');
+    expect(result).toEqual({ id: 'p1', url: 'https://open.spotify.com/playlist/p1' });
+
+    const tokenBody = String(fetchMock.mock.calls[0][1]?.body);
+    expect(tokenBody).toContain('grant_type=refresh_token');
+    expect(tokenBody).toContain('refresh_token=refresh-token');
+
+    // /me/playlists, NOT /users/{id}/playlists (403 for dev-mode apps).
+    const [createUrl, createInit] = fetchMock.mock.calls[1];
+    expect(String(createUrl)).toContain('/me/playlists');
+    expect(createInit?.method).toBe('POST');
+    expect(JSON.parse(String(createInit?.body))).toEqual({
+      name: 'My OSTs',
+      description: 'desc',
+      public: true,
+    });
+  });
+
+  it('adds tracks as spotify uris in chunks of 100', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse(TOKEN));
+    fetchMock.mockResolvedValue(jsonResponse({ snapshot_id: 's' }));
+    const { addTracksToPlaylist } = await import('@/lib/spotify');
+    const ids = Array.from({ length: 101 }, (_, i) => `t${i}`);
+    await addTracksToPlaylist('p1', ids);
+
+    const posts = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes('/playlists/p1/items')
+    );
+    expect(posts).toHaveLength(2);
+    const first = JSON.parse(String(posts[0][1]?.body)).uris;
+    const second = JSON.parse(String(posts[1][1]?.body)).uris;
+    expect(first).toHaveLength(100);
+    expect(first[0]).toBe('spotify:track:t0');
+    expect(second).toEqual(['spotify:track:t100']);
+  });
+
+  it('fails clearly when SPOTIFY_REFRESH_TOKEN is missing', async () => {
+    delete process.env.SPOTIFY_REFRESH_TOKEN;
+    const { createPlaylist } = await import('@/lib/spotify');
+    await expect(createPlaylist('x', 'y')).rejects.toMatchObject({ status: 500 });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});

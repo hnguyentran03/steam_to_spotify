@@ -9,8 +9,15 @@ interface Props {
   onRestart(): void;
 }
 
+type PlaylistState =
+  | { status: 'idle' }
+  | { status: 'busy' }
+  | { status: 'done'; url: string; name: string }
+  | { status: 'failed'; message: string };
+
 export default function ResultsView({ tracks, onRestart }: Props) {
   const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [playlist, setPlaylist] = useState<PlaylistState>({ status: 'idle' });
   const [selected, setSelected] = useState<Set<number>>(
     () => new Set(tracks.map((_, i) => i))
   );
@@ -31,6 +38,25 @@ export default function ResultsView({ tracks, onRestart }: Props) {
       else next.add(index);
       return next;
     });
+  }
+
+  async function createPlaylist() {
+    setPlaylist({ status: 'busy' });
+    try {
+      const res = await fetch('/api/spotify/playlist', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tracks: tracks.filter((_, i) => selected.has(i)) }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setPlaylist({ status: 'failed', message: data.error ?? 'Failed to create the playlist.' });
+        return;
+      }
+      setPlaylist({ status: 'done', url: data.url, name: data.name });
+    } catch {
+      setPlaylist({ status: 'failed', message: 'Network error — please try again.' });
+    }
   }
 
   async function copy() {
@@ -70,9 +96,16 @@ export default function ResultsView({ tracks, onRestart }: Props) {
             None
           </button>
           <button
+            onClick={createPlaylist}
+            disabled={selected.size === 0 || playlist.status === 'busy'}
+            className="border-2 border-black/50 bg-spotify px-4 py-2 font-display text-sm font-semibold text-bg shadow-[3px_3px_0_rgba(0,0,0,0.5)] transition-all hover:bg-[#23d15f] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-40 disabled:shadow-none"
+          >
+            {playlist.status === 'busy' ? 'Creating…' : 'Create Spotify playlist'}
+          </button>
+          <button
             onClick={copy}
             disabled={selected.size === 0}
-            className="border-2 border-black/50 bg-spotify px-4 py-2 font-display text-sm font-semibold text-bg shadow-[3px_3px_0_rgba(0,0,0,0.5)] transition-all hover:bg-[#23d15f] active:translate-x-[3px] active:translate-y-[3px] active:shadow-none disabled:opacity-40 disabled:shadow-none"
+            className="border-2 border-line px-4 py-2 text-sm text-muted transition-colors hover:border-muted hover:text-ink"
           >
             {copied === 'copied'
               ? 'Copied!'
@@ -88,6 +121,29 @@ export default function ResultsView({ tracks, onRestart }: Props) {
           </button>
         </div>
       </div>
+
+      {playlist.status === 'done' && (
+        <p className="border-2 border-spotify/50 bg-spotify/10 px-3 py-2 text-sm">
+          Playlist created:{' '}
+          <a
+            href={playlist.url}
+            target="_blank"
+            rel="noreferrer"
+            className="text-spotify underline"
+          >
+            {playlist.name}
+          </a>{' '}
+          — anyone with the link can open or save it.
+        </p>
+      )}
+      {playlist.status === 'failed' && (
+        <p
+          role="alert"
+          className="border-2 border-red-500/40 bg-red-500/10 px-3 py-2 text-sm text-red-300"
+        >
+          {playlist.message}
+        </p>
+      )}
 
       {[...byGame.entries()].map(([game, entries]) => (
         <section key={game}>
