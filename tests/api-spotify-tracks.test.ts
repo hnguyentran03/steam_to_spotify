@@ -90,6 +90,13 @@ describe('POST /api/spotify/tracks', () => {
     expect((await POST(request({ mode: 'all' }))).status).toBe(400);
   });
 
+  it('400s on album ids that are not plain Spotify ids', async () => {
+    const bad = { ...selection, albumId: 'a1/tracks?x=' };
+    const res = await POST(request({ selections: [bad], mode: 'all' }));
+    expect(res.status).toBe(400);
+    expect(vi.mocked(getAlbumTracks)).not.toHaveBeenCalled();
+  });
+
   it('400s on more than 10 selections', async () => {
     const selections = Array.from({ length: 11 }, (_, i) => ({ ...selection, albumId: `a${i}` }));
     expect((await POST(request({ selections, mode: 'all' }))).status).toBe(400);

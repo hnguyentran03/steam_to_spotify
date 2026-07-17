@@ -110,6 +110,18 @@ describe('getAlbumTracks', () => {
     const tracks = await getAlbumTracks('a1');
     expect(tracks.map((x) => x.id)).toEqual(['t1', 't2']);
   });
+
+  it('stops paginating when next is not an api.spotify.com URL', async () => {
+    const t = (id: string) => ({ id, name: id, duration_ms: 1000, artists: [], external_urls: { spotify: '' } });
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(
+        jsonResponse({ items: [t('t1')], next: 'https://evil.example/v1/albums/a1/tracks?offset=50' })
+      );
+    const tracks = await getAlbumTracks('a1');
+    expect(tracks.map((x) => x.id)).toEqual(['t1']);
+    expect(fetchMock).toHaveBeenCalledTimes(2); // token + first page only
+  });
 });
 
 describe('getTrackPopularities', () => {

@@ -1,5 +1,9 @@
 import { chunk } from './chunk';
 
+// Spotify IDs are base-62. Rejecting anything else keeps client-supplied ids
+// from smuggling path or query syntax into upstream API URLs.
+export const SPOTIFY_ID = /^[A-Za-z0-9]{1,64}$/;
+
 export class SpotifyError extends Error {
   constructor(
     public readonly status: number,
@@ -129,16 +133,30 @@ export async function searchAlbums(query: string, limit = 10): Promise<SpotifyAl
   return data.albums?.items ?? [];
 }
 
+// Follow the pagination cursor only if it genuinely points back at the
+// Spotify API — anything else would end up concatenated into our request URL.
+function nextPagePath(next: string | null): string | null {
+  if (!next) return null;
+  let url: URL;
+  try {
+    url = new URL(next);
+  } catch {
+    return null;
+  }
+  if (url.origin !== 'https://api.spotify.com' || !url.pathname.startsWith('/v1/')) return null;
+  return url.pathname.slice('/v1'.length) + url.search;
+}
+
 export async function getAlbumTracks(albumId: string): Promise<SpotifyAlbumTrack[]> {
   const tracks: SpotifyAlbumTrack[] = [];
-  let path: string | null = `/albums/${albumId}/tracks?limit=50`;
+  let path: string | null = `/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
   while (path) {
     const data = (await spotifyFetch(path)) as {
       items: SpotifyAlbumTrack[];
       next: string | null;
     };
     tracks.push(...data.items);
-    path = data.next ? data.next.replace('https://api.spotify.com/v1', '') : null;
+    path = nextPagePath(data.next);
   }
   return tracks;
 }
@@ -161,7 +179,7 @@ export async function addTracksToPlaylist(playlistId: string, trackIds: string[]
   for (const batch of chunk(trackIds, 100)) {
     // /items, not the legacy /tracks — newer apps get 403 on /tracks
     // (verified empirically; playlist objects also link /items).
-    await spotifyFetch(`/playlists/${playlistId}/items`, {
+    await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/items`, {
       method: 'POST',
       asUser: true,
       body: { uris: batch.map((id) => `spotify:track:${id}`) },
@@ -172,7 +190,7 @@ export async function addTracksToPlaylist(playlistId: string, trackIds: string[]
 export async function getTrackPopularities(ids: string[]): Promise<Map<string, number>> {
   const map = new Map<string, number>();
   for (const batch of chunk(ids, 50)) {
-    const data = (await spotifyFetch(`/tracks?ids=${batch.join(',')}`)) as {
+    const data = (await spotifyFetch(`/tracks?ids=${batch.map(encodeURIComponent).join(',')}`)) as {
       tracks: ({ id: string; popularity?: number } | null)[];
     };
     for (const t of data.tracks ?? []) {

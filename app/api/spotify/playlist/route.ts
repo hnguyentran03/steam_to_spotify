@@ -1,13 +1,62 @@
 import { NextResponse } from 'next/server';
 import { spotifyPlaylist } from '@/lib/delivery/spotify-playlist';
-import { playlistBotConfigured, SpotifyError } from '@/lib/spotify';
+import { rateLimit } from '@/lib/rate-limit';
+import { playlistBotConfigured, SPOTIFY_ID, SpotifyError } from '@/lib/spotify';
 import type { Track } from '@/lib/types';
 
 export const maxDuration = 60;
 
 const MAX_TRACKS = 1000;
+const MAX_GAME_NAME = 200;
+const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
+// 5 playlists per IP per 10 minutes — roomy for a person clicking the button,
+// hostile to scripts hammering the shared bot account.
+const RATE_LIMIT = 5;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+// This route performs a privileged side effect (creating a public playlist on
+// the shared bot account) for anonymous users, so it gets CSRF and abuse
+// guards the read-only routes don't need.
+function isValidTrack(t: unknown): boolean {
+  if (!t || typeof t !== 'object') return false;
+  const { trackId, gameName } = t as Track;
+  return (
+    typeof trackId === 'string' &&
+    SPOTIFY_ID.test(trackId) &&
+    typeof gameName === 'string' &&
+    gameName.length <= MAX_GAME_NAME &&
+    !CONTROL_CHARS.test(gameName)
+  );
+}
 
 export async function POST(req: Request) {
+  // Cross-site browser requests carry a foreign Origin; same-origin pages and
+  // non-browser clients pass. This is CSRF protection — scripted abuse is the
+  // rate limit's job.
+  const origin = req.headers.get('origin');
+  if (origin) {
+    let originHost: string | null = null;
+    try {
+      originHost = new URL(origin).host;
+    } catch {
+      // leave originHost null; mismatch below rejects it
+    }
+    if (originHost !== new URL(req.url).host) {
+      return NextResponse.json(
+        { error: 'Cross-origin requests are not allowed' },
+        { status: 403 }
+      );
+    }
+  }
+
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+  if (!rateLimit(`playlist:${ip}`, RATE_LIMIT, RATE_WINDOW_MS)) {
+    return NextResponse.json(
+      { error: 'Too many playlists created from your network — try again in a few minutes.' },
+      { status: 429 }
+    );
+  }
+
   let body: unknown;
   try {
     body = await req.json();
@@ -20,13 +69,7 @@ export async function POST(req: Request) {
     Array.isArray(tracks) &&
     tracks.length > 0 &&
     tracks.length <= MAX_TRACKS &&
-    tracks.every(
-      (t) =>
-        t &&
-        typeof t === 'object' &&
-        typeof (t as Track).trackId === 'string' &&
-        typeof (t as Track).gameName === 'string'
-    );
+    tracks.every(isValidTrack);
   if (!valid) {
     return NextResponse.json(
       { error: `tracks must be a list of 1–${MAX_TRACKS} tracks` },

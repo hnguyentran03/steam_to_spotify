@@ -1,5 +1,5 @@
 import { NextResponse } from 'next/server';
-import { getAlbumTracks, getTrackPopularities, SpotifyError } from '@/lib/spotify';
+import { getAlbumTracks, getTrackPopularities, SPOTIFY_ID, SpotifyError } from '@/lib/spotify';
 import type { Track, TracksPerGame } from '@/lib/types';
 
 export const maxDuration = 60;
@@ -33,6 +33,7 @@ function isSelection(x: unknown): x is Selection {
   return (
     typeof s?.gameName === 'string' &&
     typeof s?.albumId === 'string' &&
+    SPOTIFY_ID.test(s.albumId) &&
     typeof s?.albumName === 'string'
   );
 }
