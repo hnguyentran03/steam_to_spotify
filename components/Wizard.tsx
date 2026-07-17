@@ -16,19 +16,20 @@ export default function Wizard() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [games, setGames] = useState<SteamGame[]>([]);
+  const [minHours, setMinHours] = useState(20);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [matches, setMatches] = useState<GameMatch[]>([]);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<{ text: string; tracks: Track[] } | null>(null);
 
-  async function loadGames(steamInput: string) {
+  async function loadGames(steamInput: string, hours: number) {
     setBusy(true);
     setError(null);
     try {
       const res = await fetch('/api/steam/games', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ steamInput }),
+        body: JSON.stringify({ steamInput, minHours: hours }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -36,6 +37,7 @@ export default function Wizard() {
         return;
       }
       setGames(data.games);
+      setMinHours(hours);
       setSelected(new Set(data.games.map((g: SteamGame) => g.appId)));
       setStep('games');
     } catch {
@@ -123,6 +125,7 @@ export default function Wizard() {
       {step === 'games' && (
         <GameList
           games={games}
+          minHours={minHours}
           selected={selected}
           onToggle={toggleGame}
           onSetAll={(on) => setSelected(on ? new Set(games.map((g) => g.appId)) : new Set())}

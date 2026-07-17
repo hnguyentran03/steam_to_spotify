@@ -2,7 +2,7 @@ import { parseSteamInput } from './steam-id';
 import type { SteamGame } from './types';
 
 const API = 'https://api.steampowered.com';
-const MIN_MINUTES = 1200; // 20 hours
+export const DEFAULT_MIN_HOURS = 20;
 
 export type SteamErrorCode = 'NOT_FOUND' | 'PRIVATE' | 'NO_QUALIFYING' | 'UPSTREAM';
 
@@ -47,7 +47,10 @@ export async function resolveSteamId64(rawInput: string): Promise<string> {
   return data.response.steamid;
 }
 
-export async function getQualifyingGames(steamId64: string): Promise<SteamGame[]> {
+export async function getQualifyingGames(
+  steamId64: string,
+  minHours = DEFAULT_MIN_HOURS
+): Promise<SteamGame[]> {
   const res = await fetch(
     `${API}/IPlayerService/GetOwnedGames/v1/?key=${apiKey()}&steamid=${steamId64}&include_appinfo=1&include_played_free_games=1&format=json`
   );
@@ -59,7 +62,7 @@ export async function getQualifyingGames(steamId64: string): Promise<SteamGame[]
   }
 
   const qualifying = games
-    .filter((g) => g.playtime_forever >= MIN_MINUTES)
+    .filter((g) => g.playtime_forever >= minHours * 60)
     .map((g) => ({
       appId: g.appid,
       name: g.name,
@@ -71,7 +74,7 @@ export async function getQualifyingGames(steamId64: string): Promise<SteamGame[]
     .sort((a, b) => b.hoursPlayed - a.hoursPlayed);
 
   if (qualifying.length === 0) {
-    throw new SteamError('NO_QUALIFYING', 'No games with 20+ hours played');
+    throw new SteamError('NO_QUALIFYING', `No games with ${minHours}+ hours played`);
   }
   return qualifying;
 }

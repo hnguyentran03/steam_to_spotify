@@ -90,6 +90,20 @@ describe('getQualifyingGames', () => {
     });
   });
 
+  it('accepts a custom hour threshold', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ response: { game_count: 3, games } }));
+    const result = await getQualifyingGames('76561198000000001', 10);
+    // games 1 and 2 both round to 20.0h, so the stable sort keeps their input order
+    expect(result.map((g) => g.appId)).toEqual([3, 1, 2]);
+  });
+
+  it('throws NO_QUALIFYING when nothing crosses a custom threshold', async () => {
+    fetchMock.mockResolvedValueOnce(jsonResponse({ response: { game_count: 3, games } }));
+    await expect(getQualifyingGames('76561198000000001', 200)).rejects.toMatchObject({
+      code: 'NO_QUALIFYING',
+    });
+  });
+
   it('throws NO_QUALIFYING when nothing crosses 20 hours', async () => {
     fetchMock.mockResolvedValueOnce(
       jsonResponse({ response: { game_count: 1, games: [games[0]] } })
