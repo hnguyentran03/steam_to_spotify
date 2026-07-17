@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/spotify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/spotify')>();
@@ -30,6 +30,12 @@ function matchRequest(body: unknown): Request {
 
 beforeEach(() => {
   vi.mocked(searchAlbums).mockReset();
+  // The route logs expected failures; keep test output quiet.
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.mocked(console.error).mockRestore();
 });
 
 describe('POST /api/spotify/match', () => {

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/spotify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/spotify')>();
@@ -29,6 +29,14 @@ beforeEach(() => {
   vi.mocked(getTrackPopularities)
     .mockReset()
     .mockResolvedValue(new Map([['t1', 10], ['t2', 90], ['t3', 50]]));
+  // The route logs expected failures and fallbacks; keep test output quiet.
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.mocked(console.error).mockRestore();
+  vi.mocked(console.warn).mockRestore();
 });
 
 describe('POST /api/spotify/tracks', () => {

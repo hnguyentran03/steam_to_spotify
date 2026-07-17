@@ -24,6 +24,8 @@ const tracks = [
 
 beforeEach(() => {
   clearRateLimits();
+  // The route logs expected failures; keep test output quiet.
+  vi.spyOn(console, 'error').mockImplementation(() => {});
   process.env.SPOTIFY_REFRESH_TOKEN = 'refresh-token';
   vi.mocked(createPlaylist)
     .mockReset()
@@ -32,6 +34,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.mocked(console.error).mockRestore();
   delete process.env.SPOTIFY_REFRESH_TOKEN;
 });
 
