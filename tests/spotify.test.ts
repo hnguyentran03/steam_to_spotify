@@ -252,3 +252,23 @@ describe('search caching', () => {
     await expect(searchAlbums('hades soundtrack')).resolves.toEqual([ALBUM]);
   });
 });
+
+describe('album tracks caching', () => {
+  const TRACK = {
+    id: 't1',
+    name: 'No Escape',
+    duration_ms: 123_000,
+    artists: [{ name: 'Darren Korb' }],
+    external_urls: { spotify: 'https://open.spotify.com/track/t1' },
+  };
+
+  it('serves repeated album track fetches from cache', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN))
+      .mockResolvedValueOnce(jsonResponse({ items: [TRACK], next: null }));
+    await expect(getAlbumTracks('abc123')).resolves.toEqual([TRACK]);
+    await expect(getAlbumTracks('abc123')).resolves.toEqual([TRACK]);
+    const trackCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/albums/'));
+    expect(trackCalls).toHaveLength(1);
+  });
+});

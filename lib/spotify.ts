@@ -8,6 +8,8 @@ export const SPOTIFY_ID = /^[A-Za-z0-9]{1,64}$/;
 const SEARCH_TTL_MS = 24 * 60 * 60 * 1000;
 // Shorter window for empty results so newly released OSTs surface same-day.
 const EMPTY_SEARCH_TTL_MS = 6 * 60 * 60 * 1000;
+// Album track lists are immutable in practice.
+const ALBUM_TRACKS_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 export class SpotifyError extends Error {
   constructor(
@@ -158,6 +160,9 @@ function nextPagePath(next: string | null): string | null {
 }
 
 export async function getAlbumTracks(albumId: string): Promise<SpotifyAlbumTrack[]> {
+  const key = `tracks:${albumId}`;
+  const cached = cacheGet<SpotifyAlbumTrack[]>(key);
+  if (cached) return cached;
   const tracks: SpotifyAlbumTrack[] = [];
   let path: string | null = `/albums/${encodeURIComponent(albumId)}/tracks?limit=50`;
   while (path) {
@@ -168,6 +173,7 @@ export async function getAlbumTracks(albumId: string): Promise<SpotifyAlbumTrack
     tracks.push(...data.items);
     path = nextPagePath(data.next);
   }
+  cacheSet(key, tracks, ALBUM_TRACKS_TTL_MS);
   return tracks;
 }
 
