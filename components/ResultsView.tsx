@@ -1,12 +1,26 @@
 'use client';
 
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { trackListExport } from '@/lib/delivery/track-list-export';
 import type { Track } from '@/lib/types';
 
 interface Props {
   tracks: Track[];
   onRestart(): void;
+}
+
+type Entry = { track: Track; index: number };
+
+// Tracks arrive album-by-album, so contiguous runs of the same albumName are
+// exactly the album groups (and duplicate names on distinct runs stay apart).
+function groupByAlbum(entries: Entry[]): { albumName: string; entries: Entry[] }[] {
+  const groups: { albumName: string; entries: Entry[] }[] = [];
+  for (const e of entries) {
+    const last = groups[groups.length - 1];
+    if (last && last.albumName === e.track.albumName) last.entries.push(e);
+    else groups.push({ albumName: e.track.albumName, entries: [e] });
+  }
+  return groups;
 }
 
 type PlaylistState =
@@ -24,7 +38,7 @@ export default function ResultsView({ tracks, onRestart }: Props) {
 
   // Group by game while keeping each track's index in the original array —
   // indices are the selection keys (trackIds can repeat across albums).
-  const byGame = new Map<string, { track: Track; index: number }[]>();
+  const byGame = new Map<string, Entry[]>();
   tracks.forEach((track, index) => {
     const list = byGame.get(track.gameName) ?? [];
     list.push({ track, index });
@@ -147,39 +161,46 @@ export default function ResultsView({ tracks, onRestart }: Props) {
         <section key={game}>
           <h3 className="mb-1 font-display font-semibold">{game}</h3>
           <ul className="divide-y divide-line border-2 border-line bg-panel">
-            {entries.map(({ track: t, index }) => (
-              // The row itself toggles; a label can't wrap the Open link, so
-              // the link and checkbox stop the click from reaching the row.
-              <li
-                key={index}
-                onClick={() => toggle(index)}
-                className={`flex cursor-pointer select-none items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-bg/40 ${selected.has(index) ? '' : 'opacity-50'}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={selected.has(index)}
-                  onChange={() => toggle(index)}
-                  onClick={(e) => e.stopPropagation()}
-                  aria-label={`Include ${t.name}`}
-                />
-                <span className="min-w-0 flex-1 break-words">
-                  {t.name}
-                  <span className="text-muted"> — {t.artistNames.join(', ')}</span>
-                </span>
-                <span className="font-mono text-xs text-muted">
-                  {Math.floor(t.durationMs / 60000)}:
-                  {String(Math.floor((t.durationMs % 60000) / 1000)).padStart(2, '0')}
-                </span>
-                <a
-                  href={t.spotifyUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="text-spotify underline"
-                >
-                  Open
-                </a>
-              </li>
+            {groupByAlbum(entries).map((g) => (
+              <Fragment key={g.entries[0].index}>
+                <li className="bg-bg/60 px-3 py-1 font-display text-[11px] font-semibold uppercase tracking-widest text-muted">
+                  {g.albumName}
+                </li>
+                {g.entries.map(({ track: t, index }) => (
+                  // The row itself toggles; a label can't wrap the Open link, so
+                  // the link and checkbox stop the click from reaching the row.
+                  <li
+                    key={index}
+                    onClick={() => toggle(index)}
+                    className={`flex cursor-pointer select-none items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-bg/40 ${selected.has(index) ? '' : 'opacity-50'}`}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={selected.has(index)}
+                      onChange={() => toggle(index)}
+                      onClick={(e) => e.stopPropagation()}
+                      aria-label={`Include ${t.name}`}
+                    />
+                    <span className="min-w-0 flex-1 break-words">
+                      {t.name}
+                      <span className="text-muted"> — {t.artistNames.join(', ')}</span>
+                    </span>
+                    <span className="font-mono text-xs text-muted">
+                      {Math.floor(t.durationMs / 60000)}:
+                      {String(Math.floor((t.durationMs % 60000) / 1000)).padStart(2, '0')}
+                    </span>
+                    <a
+                      href={t.spotifyUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="text-spotify underline"
+                    >
+                      Open
+                    </a>
+                  </li>
+                ))}
+              </Fragment>
             ))}
           </ul>
         </section>

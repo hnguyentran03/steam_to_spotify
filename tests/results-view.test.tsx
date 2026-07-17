@@ -39,6 +39,14 @@ afterEach(() => {
 });
 
 describe('ResultsView', () => {
+  it('shows an album heading above each album group, including single-album games', () => {
+    render(<ResultsView tracks={tracks} onRestart={vi.fn()} />);
+    // Hades has two albums (base + DLC), Celeste one — all three get headings.
+    expect(screen.getByText('Hades OST')).toBeInTheDocument();
+    expect(screen.getByText('Hades DLC OST')).toBeInTheDocument();
+    expect(screen.getByText('Celeste OST')).toBeInTheDocument();
+  });
+
   it('toggles rows by position, leaving a duplicate trackId unaffected', async () => {
     render(<ResultsView tracks={tracks} onRestart={vi.fn()} />);
     expect(screen.getByText(/3 of 3 tracks selected/)).toBeInTheDocument();
