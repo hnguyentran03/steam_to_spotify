@@ -150,15 +150,18 @@ export default function ResultsView({ tracks, onRestart }: Props) {
           <h3 className="mb-1 font-display font-semibold">{game}</h3>
           <ul className="divide-y divide-line border-2 border-line bg-panel">
             {entries.map(({ track: t, index }) => (
+              // The row itself toggles; a label can't wrap the Open link, so
+              // the link and checkbox stop the click from reaching the row.
               <li
                 key={index}
-                className={`flex items-center gap-3 px-3 py-2 text-sm ${selected.has(index) ? '' : 'opacity-50'}`}
+                onClick={() => toggle(index)}
+                className={`flex cursor-pointer select-none items-center gap-3 px-3 py-2 text-sm transition-colors hover:bg-bg/40 ${selected.has(index) ? '' : 'opacity-50'}`}
               >
                 <input
                   type="checkbox"
-                  className="shrink-0"
                   checked={selected.has(index)}
                   onChange={() => toggle(index)}
+                  onClick={(e) => e.stopPropagation()}
                   aria-label={`Include ${t.name}`}
                 />
                 <span className="min-w-0 flex-1 break-words">
@@ -173,6 +176,7 @@ export default function ResultsView({ tracks, onRestart }: Props) {
                   href={t.spotifyUrl}
                   target="_blank"
                   rel="noreferrer"
+                  onClick={(e) => e.stopPropagation()}
                   className="text-spotify underline"
                 >
                   Open

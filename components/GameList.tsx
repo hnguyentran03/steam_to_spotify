@@ -30,20 +30,23 @@ export default function GameList({ games, minHours, selected, onToggle, onSetAll
       </div>
       <ul className="divide-y divide-line border-2 border-line bg-panel">
         {games.map((g) => (
-          <li key={g.appId} className="flex items-center gap-3 px-3 py-2">
-            <input
-              type="checkbox"
-              className="shrink-0"
-              checked={selected.has(g.appId)}
-              onChange={() => onToggle(g.appId)}
-              aria-label={`Include ${g.name}`}
-            />
-            {g.iconUrl && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img src={g.iconUrl} alt="" className="h-6 w-6 shrink-0 [image-rendering:pixelated]" />
-            )}
-            <span className="min-w-0 flex-1 break-words">{g.name}</span>
-            <span className="font-mono text-sm text-muted">{g.hoursPlayed} h</span>
+          <li key={g.appId}>
+            <label
+              className={`flex cursor-pointer select-none items-center gap-3 px-3 py-2 transition-colors hover:bg-bg/40 ${selected.has(g.appId) ? '' : 'opacity-50'}`}
+            >
+              <input
+                type="checkbox"
+                checked={selected.has(g.appId)}
+                onChange={() => onToggle(g.appId)}
+                aria-label={`Include ${g.name}`}
+              />
+              {g.iconUrl && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={g.iconUrl} alt="" className="h-6 w-6 shrink-0 [image-rendering:pixelated]" />
+              )}
+              <span className="min-w-0 flex-1 break-words">{g.name}</span>
+              <span className="font-mono text-sm text-muted">{g.hoursPlayed} h</span>
+            </label>
           </li>
         ))}
       </ul>

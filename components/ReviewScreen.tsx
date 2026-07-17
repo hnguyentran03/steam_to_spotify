@@ -117,10 +117,12 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
               key={m.gameName}
               className={`border-2 border-line bg-panel p-3 ${excluded ? 'opacity-50' : ''}`}
             >
-              <div className="flex items-center gap-3">
+              <label
+                className={`flex select-none items-center gap-3 ${row.candidates.length === 0 ? '' : 'cursor-pointer'}`}
+              >
                 <span className="flex-1 font-display font-semibold">{m.gameName}</span>
                 {row.error && <span className="text-sm text-red-400">match failed</span>}
-                <label className="flex items-center gap-1.5 text-sm text-muted">
+                <span className="flex items-center gap-1.5 text-sm text-muted">
                   <input
                     type="checkbox"
                     checked={!excluded}
@@ -136,17 +138,16 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     }
                   />
                   include
-                </label>
-              </div>
+                </span>
+              </label>
 
               {row.candidates.length > 0 ? (
                 <ul className="mt-2 flex flex-col gap-1">
                   {row.candidates.map((c) => (
                     <li key={c.albumId}>
-                      <label className="flex items-center gap-2 px-1 py-0.5 text-sm hover:bg-bg/60">
+                      <label className="flex cursor-pointer select-none items-center gap-2 px-1 py-1 text-sm transition-colors hover:bg-bg/60">
                         <input
                           type="checkbox"
-                          className="shrink-0"
                           checked={row.albumIds.includes(c.albumId)}
                           onChange={() => toggleAlbum(m.gameName, c.albumId)}
                         />
@@ -216,7 +217,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
               ['all', 'Full album'],
             ] as [TracksPerGame, string][]
           ).map(([value, label]) => (
-            <label key={value} className="flex items-center gap-1.5">
+            <label key={value} className="flex cursor-pointer select-none items-center gap-1.5">
               <input
                 type="radio"
                 name="mode"

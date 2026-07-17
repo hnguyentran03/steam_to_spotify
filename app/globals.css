@@ -57,9 +57,61 @@ body {
   animation: blink 1.2s step-end infinite;
 }
 
+/* Custom checks — square and chunky like the rest of the chrome, no curves.
+   Checked = solid green block; radios get a rotated block so they still
+   read as "pick one". */
 input[type="checkbox"],
 input[type="radio"] {
-  accent-color: var(--spotify);
+  appearance: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  flex-shrink: 0;
+  border: 2px solid var(--line);
+  background: var(--bg);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease;
+}
+
+input[type="checkbox"]::before,
+input[type="radio"]::before {
+  content: "";
+  width: 0.5rem;
+  height: 0.5rem;
+  background: var(--spotify);
+  transform: scale(0);
+  transition: transform 0.1s ease;
+}
+
+input[type="radio"]::before {
+  transform: scale(0) rotate(45deg);
+}
+
+input[type="checkbox"]:checked,
+input[type="radio"]:checked {
+  border-color: var(--spotify);
+}
+
+input[type="checkbox"]:checked::before {
+  transform: scale(1);
+}
+
+input[type="radio"]:checked::before {
+  transform: scale(1) rotate(45deg);
+}
+
+input[type="checkbox"]:not(:disabled, :checked):hover,
+input[type="radio"]:not(:disabled, :checked):hover,
+label:hover input[type="checkbox"]:not(:disabled, :checked),
+label:hover input[type="radio"]:not(:disabled, :checked) {
+  border-color: var(--steam);
+}
+
+input[type="checkbox"]:disabled,
+input[type="radio"]:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
 }
 
 :focus-visible {
