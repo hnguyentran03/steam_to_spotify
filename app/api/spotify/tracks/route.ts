@@ -60,9 +60,12 @@ export async function POST(req: Request) {
     );
   }
 
+  // Degrade per selection (like the match route): one bad album shouldn't
+  // throw away tracks already fetched for the others.
   const tracks: Track[] = [];
-  try {
-    for (const sel of selections) {
+  const failed = new Set<string>();
+  for (const sel of selections) {
+    try {
       const items = await getAlbumTracks(sel.albumId);
       let chosen = items;
       if (mode !== 'all') {
@@ -83,13 +86,16 @@ export async function POST(req: Request) {
           spotifyUrl: t.external_urls.spotify,
         }))
       );
+    } catch (err) {
+      console.error(`tracks fetch failed for "${sel.gameName}" (${sel.albumId}):`, err);
+      failed.add(sel.gameName);
     }
-  } catch (err) {
-    console.error('tracks route failed:', err);
+  }
+  if (tracks.length === 0 && failed.size > 0) {
     return NextResponse.json(
       { error: 'Spotify is having trouble fetching tracks. Try again.' },
       { status: 502 }
     );
   }
-  return NextResponse.json({ tracks });
+  return NextResponse.json({ tracks, failed: [...failed] });
 }

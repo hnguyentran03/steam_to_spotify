@@ -16,7 +16,7 @@ export default function GameList({ games, minHours, selected, onToggle, onSetAll
     <div className="flex flex-col gap-4">
       <div className="flex items-center justify-between">
         <h2 className="font-display text-lg font-semibold">
-          {games.length} games over {minHours} hours —{' '}
+          {games.length} games with {minHours}+ hours —{' '}
           <span className="text-muted">{selected.size} selected</span>
         </h2>
         <div className="flex gap-3 text-sm">

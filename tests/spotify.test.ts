@@ -66,6 +66,16 @@ describe('token handling', () => {
     expect(elapsed).toBeLessThan(500);
   });
 
+  it('recovers when the 401-refresh retry then hits a 429', async () => {
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN)) // initial token
+      .mockResolvedValueOnce(jsonResponse({}, 401)) // stale
+      .mockResolvedValueOnce(jsonResponse({ ...TOKEN, access_token: 'tok-2' })) // refresh
+      .mockResolvedValueOnce(jsonResponse({}, 429, { 'Retry-After': '0' })) // rate limited
+      .mockResolvedValueOnce(jsonResponse({ albums: { items: [] } })); // retry OK
+    await expect(searchAlbums('hades')).resolves.toEqual([]);
+  });
+
   it('throws SpotifyError on persistent failure', async () => {
     fetchMock
       .mockResolvedValueOnce(jsonResponse(TOKEN))

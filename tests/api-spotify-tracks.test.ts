@@ -110,8 +110,30 @@ describe('POST /api/spotify/tracks', () => {
     expect(tracks.map((t: { trackId: string }) => t.trackId)).toEqual(['t1']);
   });
 
-  it('502s when Spotify fails', async () => {
+  it('502s when Spotify fails for every selection', async () => {
     vi.mocked(getAlbumTracks).mockRejectedValue(new Error('boom'));
     expect((await POST(request({ selections: [selection], mode: 'all' }))).status).toBe(502);
+  });
+
+  it('skips a failing album but returns tracks for the rest, reporting the failed game', async () => {
+    vi.mocked(getAlbumTracks).mockImplementation(async (albumId: string) => {
+      if (albumId === 'bad') throw new Error('boom');
+      return albumTracks;
+    });
+    const selections = [
+      { gameName: 'Celeste', albumId: 'bad', albumName: 'Celeste OST' },
+      selection,
+    ];
+    const res = await POST(request({ selections, mode: 'all' }));
+    expect(res.status).toBe(200);
+    const { tracks, failed } = await res.json();
+    expect(tracks).toHaveLength(3);
+    expect(tracks.every((t: { gameName: string }) => t.gameName === 'Hades')).toBe(true);
+    expect(failed).toEqual(['Celeste']);
+  });
+
+  it('reports an empty failed list when every selection succeeds', async () => {
+    const res = await POST(request({ selections: [selection], mode: 'all' }));
+    expect((await res.json()).failed).toEqual([]);
   });
 });

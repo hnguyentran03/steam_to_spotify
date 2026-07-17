@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import type { GameMatch, SteamGame, Track, TracksPerGame } from '@/lib/types';
+import type { GameMatch, ReviewMatch, SteamGame, Track, TracksPerGame } from '@/lib/types';
 import { chunk } from '@/lib/chunk';
 import GameList from './GameList';
 import ResultsView from './ResultsView';
@@ -67,7 +67,7 @@ export default function Wizard() {
   const [games, setGames] = useState<SteamGame[]>([]);
   const [minHours, setMinHours] = useState(20);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [matches, setMatches] = useState<GameMatch[]>([]);
+  const [matches, setMatches] = useState<ReviewMatch[]>([]);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [result, setResult] = useState<Track[] | null>(null);
 
@@ -110,7 +110,7 @@ export default function Wizard() {
     setStep('matching');
     setError(null);
     setProgress({ done: 0, total: chosen.length });
-    const all: GameMatch[] = [];
+    const all: ReviewMatch[] = [];
     for (const group of chunk(chosen, 5)) {
       try {
         const res = await fetch('/api/spotify/match', {
@@ -120,9 +120,17 @@ export default function Wizard() {
         });
         if (!res.ok) throw new Error(`match request failed: ${res.status}`);
         const data = await res.json();
-        all.push(...data.results);
+        // The route returns one result per input name, in order — that
+        // ordering is what lets us join each result back to its appId.
+        const results = data.results as GameMatch[];
+        if (!Array.isArray(results) || results.length !== group.length) {
+          throw new Error('match response shape mismatch');
+        }
+        all.push(...results.map((r, i) => ({ ...r, appId: group[i].appId })));
       } catch {
-        all.push(...group.map((g) => ({ gameName: g.name, candidates: [], error: true })));
+        all.push(
+          ...group.map((g) => ({ appId: g.appId, gameName: g.name, candidates: [], error: true }))
+        );
       }
       setProgress((p) => ({ ...p, done: Math.min(p.done + group.length, p.total) }));
     }
@@ -137,24 +145,40 @@ export default function Wizard() {
     setBusy(true);
     setError(null);
     try {
+      // A failed chunk (or a failed game within a chunk) shouldn't discard
+      // tracks already fetched — collect failures and report them instead.
       const tracks: Track[] = [];
+      const failed = new Set<string>();
+      let lastError: string | null = null;
       for (const group of chunk(selections, 5)) {
-        const res = await fetch('/api/spotify/tracks', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ selections: group, mode }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setError(data.error ?? 'Failed to fetch tracks. Try again.');
-          return;
+        try {
+          const res = await fetch('/api/spotify/tracks', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ selections: group, mode }),
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            if (typeof data.error === 'string') lastError = data.error;
+            throw new Error(`tracks request failed: ${res.status}`);
+          }
+          tracks.push(...data.tracks);
+          for (const name of data.failed ?? []) failed.add(name);
+        } catch {
+          for (const s of group) failed.add(s.gameName);
         }
-        tracks.push(...data.tracks);
+      }
+      if (tracks.length === 0) {
+        setError(lastError ?? 'Failed to fetch tracks. Try again.');
+        return;
       }
       setResult(tracks);
       setStep('results');
-    } catch {
-      setError('Network error — please try again.');
+      if (failed.size > 0) {
+        setError(
+          `Couldn't fetch tracks for: ${[...failed].join(', ')}. They're not included below.`
+        );
+      }
     } finally {
       setBusy(false);
     }

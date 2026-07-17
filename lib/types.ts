@@ -21,6 +21,12 @@ export interface GameMatch {
   error?: boolean; // true when matching failed (retryable), distinct from "no match"
 }
 
+// A GameMatch joined back to its Steam game. The client keys review state on
+// appId, not gameName — display names can repeat within a library.
+export interface ReviewMatch extends GameMatch {
+  appId: number;
+}
+
 export interface Track {
   trackId: string;
   name: string;

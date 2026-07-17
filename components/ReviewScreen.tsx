@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { CONFIDENT } from '@/lib/matcher';
-import type { AlbumCandidate, GameMatch, TracksPerGame } from '@/lib/types';
+import type { AlbumCandidate, ReviewMatch, TracksPerGame } from '@/lib/types';
 
 interface RowState {
   albumIds: string[]; // checked albums; empty = game excluded
@@ -10,10 +10,11 @@ interface RowState {
   searchOpen: boolean;
   searchBusy: boolean;
   error: boolean;
+  attended: boolean; // user acted on this row — it no longer "needs attention"
 }
 
 interface Props {
-  matches: GameMatch[];
+  matches: ReviewMatch[];
   busy: boolean;
   onGenerate(
     selections: { gameName: string; albumId: string; albumName: string }[],
@@ -23,38 +24,39 @@ interface Props {
 
 export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
   const [mode, setMode] = useState<TracksPerGame>('all');
-  const [rows, setRows] = useState<Record<string, RowState>>(() =>
+  const [rows, setRows] = useState<Record<number, RowState>>(() =>
     Object.fromEntries(
       matches.map((m) => [
-        m.gameName,
+        m.appId,
         {
           albumIds: m.candidates[0] ? [m.candidates[0].albumId] : [],
           candidates: m.candidates,
           searchOpen: m.candidates.length === 0,
           searchBusy: false,
           error: m.error ?? false,
+          attended: false,
         },
       ])
     )
   );
 
-  function patchRow(game: string, patch: Partial<RowState>) {
-    setRows((prev) => ({ ...prev, [game]: { ...prev[game], ...patch } }));
+  function patchRow(appId: number, patch: Partial<RowState>) {
+    setRows((prev) => ({ ...prev, [appId]: { ...prev[appId], ...patch } }));
   }
 
-  function toggleAlbum(game: string, albumId: string) {
+  function toggleAlbum(appId: number, albumId: string) {
     setRows((prev) => {
-      const row = prev[game];
+      const row = prev[appId];
       const albumIds = row.albumIds.includes(albumId)
         ? row.albumIds.filter((id) => id !== albumId)
         : [...row.albumIds, albumId];
-      return { ...prev, [game]: { ...row, albumIds } };
+      return { ...prev, [appId]: { ...row, albumIds, attended: true } };
     });
   }
 
-  async function manualSearch(game: string, query: string) {
+  async function manualSearch(appId: number, query: string) {
     if (!query.trim()) return;
-    patchRow(game, { searchBusy: true });
+    patchRow(appId, { searchBusy: true });
     try {
       const res = await fetch(`/api/spotify/search?q=${encodeURIComponent(query.trim())}`);
       if (!res.ok) throw new Error('search failed');
@@ -62,7 +64,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
       // Merge search results into the existing candidates so users can add
       // DLC/extra albums without losing what's already checked.
       setRows((prev) => {
-        const row = prev[game];
+        const row = prev[appId];
         const seen = new Set(row.candidates.map((c) => c.albumId));
         const merged = [
           ...row.candidates,
@@ -72,28 +74,33 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
           row.albumIds.length === 0 && data.candidates[0]
             ? [data.candidates[0].albumId]
             : row.albumIds;
-        return { ...prev, [game]: { ...row, candidates: merged, albumIds, error: false } };
+        return {
+          ...prev,
+          [appId]: { ...row, candidates: merged, albumIds, error: false, attended: true },
+        };
       });
     } catch {
-      patchRow(game, { error: true });
+      patchRow(appId, { error: true });
     } finally {
-      patchRow(game, { searchBusy: false });
+      patchRow(appId, { searchBusy: false });
     }
   }
 
-  const included = Object.entries(rows).filter(([, r]) => r.albumIds.length > 0);
-  const albumCount = included.reduce((n, [, r]) => n + r.albumIds.length, 0);
+  const included = matches.filter((m) => rows[m.appId].albumIds.length > 0);
+  const albumCount = included.reduce((n, m) => n + rows[m.appId].albumIds.length, 0);
   const needsAttention = matches.filter((m) => {
-    const top = m.candidates[0];
-    return m.error || !top || top.score < CONFIDENT;
+    const r = rows[m.appId];
+    const top = r.candidates[0];
+    return r.error || (!r.attended && (!top || top.score < CONFIDENT));
   }).length;
 
   function submit() {
-    const selections = included.flatMap(([gameName, r]) =>
-      r.candidates
+    const selections = included.flatMap((m) => {
+      const r = rows[m.appId];
+      return r.candidates
         .filter((c) => r.albumIds.includes(c.albumId))
-        .map((c) => ({ gameName, albumId: c.albumId, albumName: c.albumName }))
-    );
+        .map((c) => ({ gameName: m.gameName, albumId: c.albumId, albumName: c.albumName }));
+    });
     onGenerate(selections, mode);
   }
 
@@ -110,11 +117,11 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
 
       <ul className="flex flex-col gap-3">
         {matches.map((m) => {
-          const row = rows[m.gameName];
+          const row = rows[m.appId];
           const excluded = row.albumIds.length === 0;
           return (
             <li
-              key={m.gameName}
+              key={m.appId}
               className={`border-2 border-line bg-panel p-3 ${excluded ? 'opacity-50' : ''}`}
             >
               <label
@@ -128,12 +135,13 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     checked={!excluded}
                     disabled={row.candidates.length === 0}
                     onChange={() =>
-                      patchRow(m.gameName, {
+                      patchRow(m.appId, {
                         albumIds: excluded
                           ? row.candidates[0]
                             ? [row.candidates[0].albumId]
                             : []
                           : [],
+                        attended: true,
                       })
                     }
                   />
@@ -149,7 +157,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                         <input
                           type="checkbox"
                           checked={row.albumIds.includes(c.albumId)}
-                          onChange={() => toggleAlbum(m.gameName, c.albumId)}
+                          onChange={() => toggleAlbum(m.appId, c.albumId)}
                         />
                         {c.imageUrl && (
                           // eslint-disable-next-line @next/next/no-img-element
@@ -176,7 +184,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                     onSubmit={(e) => {
                       e.preventDefault();
                       const input = e.currentTarget.elements.namedItem('q') as HTMLInputElement;
-                      manualSearch(m.gameName, input.value);
+                      manualSearch(m.appId, input.value);
                     }}
                   >
                     <input
@@ -196,7 +204,7 @@ export default function ReviewScreen({ matches, busy, onGenerate }: Props) {
                 ) : (
                   <button
                     className="text-sm text-muted underline hover:text-ink"
-                    onClick={() => patchRow(m.gameName, { searchOpen: true })}
+                    onClick={() => patchRow(m.appId, { searchOpen: true })}
                   >
                     Search for more albums
                   </button>

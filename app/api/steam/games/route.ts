@@ -61,7 +61,7 @@ export async function POST(req: Request) {
       const { status, error } = ERROR_RESPONSES[err.code];
       const message =
         err.code === 'NO_QUALIFYING'
-          ? `No games with more than ${minHours} hours played on this account.`
+          ? `No games with at least ${minHours} hours played on this account.`
           : error;
       return NextResponse.json({ error: message, code: err.code }, { status });
     }

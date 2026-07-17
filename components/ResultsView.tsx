@@ -61,8 +61,6 @@ export default function ResultsView({ tracks, onRestart }: Props) {
 
   async function copy() {
     try {
-      // Delivery abstraction: swap trackListExport for a bot-account
-      // playlist implementation later; it always gets the current selection.
       const { text } = await trackListExport.deliver(
         tracks.filter((_, i) => selected.has(i))
       );

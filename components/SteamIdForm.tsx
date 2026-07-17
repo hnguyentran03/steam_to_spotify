@@ -33,7 +33,7 @@ export default function SteamIdForm({ busy, onSubmit }: Props) {
         disabled={busy}
       />
       <label htmlFor="min-hours" className="flex items-center gap-2 text-sm text-muted">
-        <span>Only include games played more than</span>
+        <span>Only include games played at least</span>
         <input
           id="min-hours"
           type="number"

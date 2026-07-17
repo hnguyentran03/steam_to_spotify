@@ -3,6 +3,8 @@ import { spotifyPlaylist } from '@/lib/delivery/spotify-playlist';
 import { playlistBotConfigured, SpotifyError } from '@/lib/spotify';
 import type { Track } from '@/lib/types';
 
+export const maxDuration = 60;
+
 const MAX_TRACKS = 1000;
 
 export async function POST(req: Request) {

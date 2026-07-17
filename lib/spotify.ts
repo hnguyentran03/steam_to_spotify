@@ -1,3 +1,5 @@
+import { chunk } from './chunk';
+
 export class SpotifyError extends Error {
   constructor(
     public readonly status: number,
@@ -82,10 +84,17 @@ interface RequestOptions {
   asUser?: boolean; // authenticate as the bot account instead of the app
 }
 
+// 401 (stale token) and 429 (rate limit) are independent failure modes, so
+// each gets its own single-retry budget.
+interface RetryBudget {
+  auth: boolean;
+  rate: boolean;
+}
+
 async function spotifyFetch(
   path: string,
   options: RequestOptions = {},
-  retried = false
+  retried: RetryBudget = { auth: false, rate: false }
 ): Promise<unknown> {
   const token = options.asUser ? await getUserToken() : await getToken();
   const res = await fetch(`https://api.spotify.com/v1${path}`, {
@@ -97,17 +106,17 @@ async function spotifyFetch(
     ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
   });
 
-  if (res.status === 401 && !retried) {
+  if (res.status === 401 && !retried.auth) {
     if (options.asUser) cachedUserToken = null;
     else cachedToken = null;
-    return spotifyFetch(path, options, true);
+    return spotifyFetch(path, options, { ...retried, auth: true });
   }
-  if (res.status === 429 && !retried) {
+  if (res.status === 429 && !retried.rate) {
     const raw = res.headers.get('Retry-After');
     const parsed = raw === null ? 1 : Number(raw);
     const seconds = Math.min(Number.isFinite(parsed) ? Math.max(parsed, 0) : 1, 10);
     await new Promise((r) => setTimeout(r, seconds * 1000));
-    return spotifyFetch(path, options, true);
+    return spotifyFetch(path, options, { ...retried, rate: true });
   }
   if (!res.ok) throw new SpotifyError(res.status, `Spotify API returned ${res.status}`);
   return res.json();
@@ -149,22 +158,21 @@ export async function createPlaylist(
 }
 
 export async function addTracksToPlaylist(playlistId: string, trackIds: string[]): Promise<void> {
-  for (let i = 0; i < trackIds.length; i += 100) {
+  for (const batch of chunk(trackIds, 100)) {
     // /items, not the legacy /tracks — newer apps get 403 on /tracks
     // (verified empirically; playlist objects also link /items).
     await spotifyFetch(`/playlists/${playlistId}/items`, {
       method: 'POST',
       asUser: true,
-      body: { uris: trackIds.slice(i, i + 100).map((id) => `spotify:track:${id}`) },
+      body: { uris: batch.map((id) => `spotify:track:${id}`) },
     });
   }
 }
 
 export async function getTrackPopularities(ids: string[]): Promise<Map<string, number>> {
   const map = new Map<string, number>();
-  for (let i = 0; i < ids.length; i += 50) {
-    const chunk = ids.slice(i, i + 50);
-    const data = (await spotifyFetch(`/tracks?ids=${chunk.join(',')}`)) as {
+  for (const batch of chunk(ids, 50)) {
+    const data = (await spotifyFetch(`/tracks?ids=${batch.join(',')}`)) as {
       tracks: ({ id: string; popularity?: number } | null)[];
     };
     for (const t of data.tracks ?? []) {
