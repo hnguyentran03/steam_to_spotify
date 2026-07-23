@@ -41,7 +41,14 @@ export async function POST(req: Request) {
     } catch {
       // leave originHost null; mismatch below rejects it
     }
-    if (originHost !== new URL(req.url).host) {
+    // Behind a proxy (Amplify/CloudFront) req.url carries the internal host;
+    // the public hostname the browser saw arrives in x-forwarded-host. Browsers
+    // can't set that header cross-site, so trusting it doesn't weaken the check.
+    const requestHost =
+      req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+      req.headers.get('host') ||
+      new URL(req.url).host;
+    if (originHost !== requestHost) {
       return NextResponse.json(
         { error: 'Cross-origin requests are not allowed' },
         { status: 403 }

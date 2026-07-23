@@ -81,6 +81,23 @@ describe('POST /api/spotify/playlist', () => {
     expect((await POST(request({ tracks }, { origin: 'http://localhost' }))).status).toBe(200);
   });
 
+  it('allows same-origin requests behind a proxy that rewrites the host', async () => {
+    // Amplify/CloudFront forwards to next start on an internal host; the public
+    // hostname only survives in x-forwarded-host.
+    const res = await POST(
+      new Request('http://localhost:3000/api/spotify/playlist', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          origin: 'https://main.example.amplifyapp.com',
+          'x-forwarded-host': 'main.example.amplifyapp.com',
+        },
+        body: JSON.stringify({ tracks }),
+      })
+    );
+    expect(res.status).toBe(200);
+  });
+
   it('429s after too many playlists from one IP, without touching Spotify', async () => {
     const from = (ip: string) => request({ tracks }, { 'x-forwarded-for': ip });
     for (let i = 0; i < 5; i++) {
