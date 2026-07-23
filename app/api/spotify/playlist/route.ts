@@ -45,6 +45,9 @@ function rejectCrossOrigin(req: Request): NextResponse | null {
   return null;
 }
 
+// Extract client IP for rate limiting. x-forwarded-for's first entry is
+// client-suppliable (CloudFront appends the real viewer IP at the END), so the
+// per-IP rate limit is best-effort and spoofable — consistent with rate-limit.ts.
 function clientIp(req: Request): string {
   return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
 }

@@ -15,6 +15,8 @@ export function mintDeleteToken(playlistId: string): string {
   return `${playlistId}.${sign(playlistId, secret)}`;
 }
 
+// Deliberate asymmetry: mintDeleteToken throws on missing secret (server misconfiguration),
+// while verifyDeleteToken returns null (fail closed) — prevents future confusion.
 export function verifyDeleteToken(token: string): string | null {
   const secret = process.env.SPOTIFY_CLIENT_SECRET;
   if (!secret) return null;

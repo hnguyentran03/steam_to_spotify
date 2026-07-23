@@ -165,7 +165,9 @@ Your Steam profile's **Game details** must be public
 
 The "Create Spotify playlist" button publishes the track list as a public
 playlist on a **bot account** — any Spotify account that authorizes this app
-once. To connect it:
+once. The creator also gets a Delete playlist button (two-click confirm) that
+removes the playlist from the bot account for as long as they stay on the page.
+To connect it:
 
 1. In the [Spotify dashboard](https://developer.spotify.com/dashboard), add
    this redirect URI to your app: `http://127.0.0.1:3000/api/spotify/auth/callback`
