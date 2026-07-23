@@ -90,7 +90,7 @@ async function getUserToken(): Promise<string> {
 }
 
 interface RequestOptions {
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'DELETE';
   body?: unknown;
   asUser?: boolean; // authenticate as the bot account instead of the app
 }
@@ -130,6 +130,7 @@ async function spotifyFetch(
     return spotifyFetch(path, options, { ...retried, rate: true });
   }
   if (!res.ok) throw new SpotifyError(res.status, `Spotify API returned ${res.status}`);
+  if (options.method === 'DELETE') return undefined;
   return res.json();
 }
 
@@ -201,6 +202,15 @@ export async function addTracksToPlaylist(playlistId: string, trackIds: string[]
       body: { uris: batch.map((id) => `spotify:track:${id}`) },
     });
   }
+}
+
+// Spotify has no true delete: the owner unfollowing a playlist removes it
+// from the account, which is the documented way to "delete" one.
+export async function unfollowPlaylist(playlistId: string): Promise<void> {
+  await spotifyFetch(`/playlists/${encodeURIComponent(playlistId)}/followers`, {
+    method: 'DELETE',
+    asUser: true,
+  });
 }
 
 export async function getTrackPopularities(ids: string[]): Promise<Map<string, number>> {

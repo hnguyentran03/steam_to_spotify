@@ -6,6 +6,7 @@ import {
   getTrackPopularities,
   searchAlbums,
   SpotifyError,
+  unfollowPlaylist,
 } from '@/lib/spotify';
 
 const fetchMock = vi.fn();
@@ -270,5 +271,19 @@ describe('album tracks caching', () => {
     await expect(getAlbumTracks('abc123')).resolves.toEqual([TRACK]);
     const trackCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/albums/'));
     expect(trackCalls).toHaveLength(1);
+  });
+});
+
+describe('unfollowPlaylist', () => {
+  it('DELETEs the followers endpoint as the bot account', async () => {
+    process.env.SPOTIFY_REFRESH_TOKEN = 'refresh';
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse(TOKEN)) // user-token refresh
+      .mockResolvedValueOnce(jsonResponse(undefined)); // empty-body 200
+    await unfollowPlaylist('p1');
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(String(url)).toBe('https://api.spotify.com/v1/playlists/p1/followers');
+    expect((init as RequestInit).method).toBe('DELETE');
+    delete process.env.SPOTIFY_REFRESH_TOKEN;
   });
 });
