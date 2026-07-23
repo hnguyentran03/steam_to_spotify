@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import '@testing-library/jest-dom/vitest';
@@ -121,6 +121,44 @@ describe('ResultsView', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ token: 'p1.abc123' });
     expect(await screen.findByText('Playlist deleted.')).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: 'Game soundtracks' })).not.toBeInTheDocument();
+  });
+
+  it('does not let a stale in-flight delete clobber a playlist created after it', async () => {
+    const deleteButton = await createPlaylistWithToken();
+    await userEvent.click(deleteButton);
+
+    let resolveDelete!: (value: unknown) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveDelete = resolve;
+      })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Delete — are you sure?' }));
+    expect(await screen.findByRole('button', { name: 'Deleting…' })).toBeInTheDocument();
+
+    // While the delete is still in flight, create a new playlist.
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        url: 'https://open.spotify.com/playlist/p2',
+        name: 'New soundtracks',
+        deleteToken: 'p2.def456',
+      }),
+    } as unknown as Response);
+    await userEvent.click(screen.getByRole('button', { name: 'Create Spotify playlist' }));
+    expect(await screen.findByRole('link', { name: 'New soundtracks' })).toHaveAttribute(
+      'href',
+      'https://open.spotify.com/playlist/p2'
+    );
+
+    // Now let the stale delete resolve — it must not touch the new playlist's state.
+    await act(async () => {
+      resolveDelete({ ok: true, json: async () => ({ ok: true }) } as unknown as Response);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole('link', { name: 'New soundtracks' })).toBeInTheDocument();
+    expect(screen.queryByText('Playlist deleted.')).not.toBeInTheDocument();
   });
 
   it('offers a retry when the delete fails', async () => {

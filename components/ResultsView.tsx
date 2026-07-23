@@ -94,20 +94,31 @@ export default function ResultsView({ tracks, onRestart }: Props) {
       setPlaylist({ ...playlist, deletePhase: 'confirm' });
       return;
     }
+    const token = playlist.deleteToken;
     setPlaylist({ ...playlist, deletePhase: 'busy' });
     try {
       const res = await fetch('/api/spotify/playlist', {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ token: playlist.deleteToken }),
+        body: JSON.stringify({ token }),
       });
       if (!res.ok) {
-        setPlaylist({ ...playlist, deletePhase: 'failed' });
+        setPlaylist((prev) =>
+          prev.status === 'done' && prev.deleteToken === token
+            ? { ...prev, deletePhase: 'failed' }
+            : prev
+        );
         return;
       }
-      setPlaylist({ status: 'deleted' });
+      setPlaylist((prev) =>
+        prev.status === 'done' && prev.deleteToken === token ? { status: 'deleted' } : prev
+      );
     } catch {
-      setPlaylist({ ...playlist, deletePhase: 'failed' });
+      setPlaylist((prev) =>
+        prev.status === 'done' && prev.deleteToken === token
+          ? { ...prev, deletePhase: 'failed' }
+          : prev
+      );
     }
   }
 
