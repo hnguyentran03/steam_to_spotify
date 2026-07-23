@@ -2,16 +2,30 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/spotify', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/spotify')>();
-  return { ...actual, createPlaylist: vi.fn(), addTracksToPlaylist: vi.fn() };
+  return {
+    ...actual,
+    createPlaylist: vi.fn(),
+    addTracksToPlaylist: vi.fn(),
+    unfollowPlaylist: vi.fn(),
+  };
 });
 
-import { POST } from '@/app/api/spotify/playlist/route';
+import { DELETE, POST } from '@/app/api/spotify/playlist/route';
 import { clearRateLimits } from '@/lib/rate-limit';
-import { addTracksToPlaylist, createPlaylist, SpotifyError } from '@/lib/spotify';
+import { addTracksToPlaylist, createPlaylist, SpotifyError, unfollowPlaylist } from '@/lib/spotify';
+import { mintDeleteToken } from '@/lib/delete-token';
 
 function request(body: unknown, headers: Record<string, string> = {}): Request {
   return new Request('http://localhost/api/spotify/playlist', {
     method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
+}
+
+function deleteRequest(body: unknown, headers: Record<string, string> = {}): Request {
+  return new Request('http://localhost/api/spotify/playlist', {
+    method: 'DELETE',
     headers: { 'Content-Type': 'application/json', ...headers },
     body: JSON.stringify(body),
   });
@@ -27,15 +41,18 @@ beforeEach(() => {
   // The route logs expected failures; keep test output quiet.
   vi.spyOn(console, 'error').mockImplementation(() => {});
   process.env.SPOTIFY_REFRESH_TOKEN = 'refresh-token';
+  process.env.SPOTIFY_CLIENT_SECRET = 'test-secret';
   vi.mocked(createPlaylist)
     .mockReset()
     .mockResolvedValue({ id: 'p1', url: 'https://open.spotify.com/playlist/p1' });
   vi.mocked(addTracksToPlaylist).mockReset().mockResolvedValue(undefined);
+  vi.mocked(unfollowPlaylist).mockReset().mockResolvedValue(undefined);
 });
 
 afterEach(() => {
   vi.mocked(console.error).mockRestore();
   delete process.env.SPOTIFY_REFRESH_TOKEN;
+  delete process.env.SPOTIFY_CLIENT_SECRET;
 });
 
 describe('POST /api/spotify/playlist', () => {
@@ -45,6 +62,7 @@ describe('POST /api/spotify/playlist', () => {
     const data = await res.json();
     expect(data.url).toBe('https://open.spotify.com/playlist/p1');
     expect(data.name).toMatch(/^Game soundtracks — /);
+    expect(data.deleteToken).toBe(mintDeleteToken('p1'));
     expect(vi.mocked(addTracksToPlaylist)).toHaveBeenCalledWith('p1', ['t1', 't2']);
   });
 
@@ -122,5 +140,50 @@ describe('POST /api/spotify/playlist', () => {
     vi.mocked(createPlaylist).mockRejectedValue(new SpotifyError(403, 'Spotify API returned 403'));
     const res = await POST(request({ tracks }));
     expect(res.status).toBe(502);
+  });
+});
+
+describe('DELETE /api/spotify/playlist', () => {
+  it('unfollows the playlist for a valid token', async () => {
+    const res = await DELETE(deleteRequest({ token: mintDeleteToken('p1') }));
+    expect(res.status).toBe(200);
+    expect(vi.mocked(unfollowPlaylist)).toHaveBeenCalledWith('p1');
+  });
+
+  it('403s on an invalid token without touching Spotify', async () => {
+    const res = await DELETE(deleteRequest({ token: 'p1.deadbeef' }));
+    expect(res.status).toBe(403);
+    expect(vi.mocked(unfollowPlaylist)).not.toHaveBeenCalled();
+  });
+
+  it('400s on a missing token', async () => {
+    expect((await DELETE(deleteRequest({}))).status).toBe(400);
+  });
+
+  it('403s on cross-origin requests', async () => {
+    const res = await DELETE(
+      deleteRequest({ token: mintDeleteToken('p1') }, { origin: 'https://evil.example' })
+    );
+    expect(res.status).toBe(403);
+    expect(vi.mocked(unfollowPlaylist)).not.toHaveBeenCalled();
+  });
+
+  it('501s when the bot account is not connected', async () => {
+    delete process.env.SPOTIFY_REFRESH_TOKEN;
+    expect((await DELETE(deleteRequest({ token: mintDeleteToken('p1') }))).status).toBe(501);
+  });
+
+  it('502s when Spotify rejects the unfollow', async () => {
+    vi.mocked(unfollowPlaylist).mockRejectedValue(new SpotifyError(500, 'boom'));
+    expect((await DELETE(deleteRequest({ token: mintDeleteToken('p1') }))).status).toBe(502);
+  });
+
+  it('rate-limits deletes in their own bucket', async () => {
+    for (let i = 0; i < 5; i++) {
+      expect((await DELETE(deleteRequest({ token: mintDeleteToken('p1') }))).status).toBe(200);
+    }
+    expect((await DELETE(deleteRequest({ token: mintDeleteToken('p1') }))).status).toBe(429);
+    // Creation still allowed — separate bucket.
+    expect((await POST(request({ tracks }))).status).toBe(200);
   });
 });

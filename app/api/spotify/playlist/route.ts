@@ -1,7 +1,13 @@
 import { NextResponse } from 'next/server';
+import { mintDeleteToken, verifyDeleteToken } from '@/lib/delete-token';
 import { spotifyPlaylist } from '@/lib/delivery/spotify-playlist';
 import { rateLimit } from '@/lib/rate-limit';
-import { playlistBotConfigured, SPOTIFY_ID, SpotifyError } from '@/lib/spotify';
+import {
+  playlistBotConfigured,
+  SPOTIFY_ID,
+  SpotifyError,
+  unfollowPlaylist,
+} from '@/lib/spotify';
 import type { Track } from '@/lib/types';
 
 export const maxDuration = 60;
@@ -13,6 +19,35 @@ const CONTROL_CHARS = /[\x00-\x1f\x7f]/;
 // hostile to scripts hammering the shared bot account.
 const RATE_LIMIT = 5;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
+
+// Cross-site browser requests carry a foreign Origin; same-origin pages and
+// non-browser clients pass. This is CSRF protection — scripted abuse is the
+// rate limit's job.
+function rejectCrossOrigin(req: Request): NextResponse | null {
+  const origin = req.headers.get('origin');
+  if (!origin) return null;
+  let originHost: string | null = null;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    // leave originHost null; mismatch below rejects it
+  }
+  // Behind a proxy (Amplify/CloudFront) req.url carries the internal host;
+  // the public hostname the browser saw arrives in x-forwarded-host. Browsers
+  // can't set that header cross-site, so trusting it doesn't weaken the check.
+  const requestHost =
+    req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
+    req.headers.get('host') ||
+    new URL(req.url).host;
+  if (originHost !== requestHost) {
+    return NextResponse.json({ error: 'Cross-origin requests are not allowed' }, { status: 403 });
+  }
+  return null;
+}
+
+function clientIp(req: Request): string {
+  return req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
+}
 
 // This route performs a privileged side effect (creating a public playlist on
 // the shared bot account) for anonymous users, so it gets CSRF and abuse
@@ -30,34 +65,10 @@ function isValidTrack(t: unknown): boolean {
 }
 
 export async function POST(req: Request) {
-  // Cross-site browser requests carry a foreign Origin; same-origin pages and
-  // non-browser clients pass. This is CSRF protection — scripted abuse is the
-  // rate limit's job.
-  const origin = req.headers.get('origin');
-  if (origin) {
-    let originHost: string | null = null;
-    try {
-      originHost = new URL(origin).host;
-    } catch {
-      // leave originHost null; mismatch below rejects it
-    }
-    // Behind a proxy (Amplify/CloudFront) req.url carries the internal host;
-    // the public hostname the browser saw arrives in x-forwarded-host. Browsers
-    // can't set that header cross-site, so trusting it doesn't weaken the check.
-    const requestHost =
-      req.headers.get('x-forwarded-host')?.split(',')[0]?.trim() ||
-      req.headers.get('host') ||
-      new URL(req.url).host;
-    if (originHost !== requestHost) {
-      return NextResponse.json(
-        { error: 'Cross-origin requests are not allowed' },
-        { status: 403 }
-      );
-    }
-  }
+  const csrf = rejectCrossOrigin(req);
+  if (csrf) return csrf;
 
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!rateLimit(`playlist:${ip}`, RATE_LIMIT, RATE_WINDOW_MS)) {
+  if (!rateLimit(`playlist:${clientIp(req)}`, RATE_LIMIT, RATE_WINDOW_MS)) {
     return NextResponse.json(
       { error: 'Too many playlists created from your network — try again in a few minutes.' },
       { status: 429 }
@@ -96,7 +107,11 @@ export async function POST(req: Request) {
 
   try {
     const result = await spotifyPlaylist.deliver(tracks as Track[]);
-    return NextResponse.json({ url: result.url, name: result.name });
+    return NextResponse.json({
+      url: result.url,
+      name: result.name,
+      deleteToken: mintDeleteToken(result.id),
+    });
   } catch (err) {
     console.error('playlist route failed:', err);
     if (err instanceof SpotifyError) {
@@ -107,6 +122,61 @@ export async function POST(req: Request) {
     }
     return NextResponse.json(
       { error: 'Something went wrong creating the playlist. Please try again.' },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: Request) {
+  const csrf = rejectCrossOrigin(req);
+  if (csrf) return csrf;
+
+  if (!rateLimit(`playlist-delete:${clientIp(req)}`, RATE_LIMIT, RATE_WINDOW_MS)) {
+    return NextResponse.json(
+      { error: 'Too many delete requests from your network — try again in a few minutes.' },
+      { status: 429 }
+    );
+  }
+
+  let body: unknown;
+  try {
+    body = await req.json();
+  } catch {
+    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+  }
+  const token = (body as { token?: unknown })?.token;
+  if (typeof token !== 'string' || token === '') {
+    return NextResponse.json({ error: 'token is required' }, { status: 400 });
+  }
+
+  if (!playlistBotConfigured()) {
+    return NextResponse.json(
+      {
+        error:
+          'Playlist creation is not set up on this server — the bot account is not connected. See the README (SPOTIFY_REFRESH_TOKEN).',
+      },
+      { status: 501 }
+    );
+  }
+
+  const playlistId = verifyDeleteToken(token);
+  if (!playlistId) {
+    return NextResponse.json({ error: 'Invalid delete token' }, { status: 403 });
+  }
+
+  try {
+    await unfollowPlaylist(playlistId);
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error('playlist delete failed:', err);
+    if (err instanceof SpotifyError) {
+      return NextResponse.json(
+        { error: 'Spotify rejected the delete request. Please try again in a minute.' },
+        { status: 502 }
+      );
+    }
+    return NextResponse.json(
+      { error: 'Something went wrong deleting the playlist. Please try again.' },
       { status: 500 }
     );
   }
