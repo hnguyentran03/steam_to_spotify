@@ -26,6 +26,6 @@ export const spotifyPlaylist = {
     const { id, url } = await createPlaylist(name, playlistDescription(tracks));
     const uniqueIds = [...new Set(tracks.map((t) => t.trackId))];
     await addTracksToPlaylist(id, uniqueIds);
-    return { kind: 'playlist' as const, url, name };
+    return { kind: 'playlist' as const, id, url, name };
   },
 } satisfies PlaylistDelivery;

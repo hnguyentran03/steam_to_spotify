@@ -40,6 +40,7 @@ describe('spotifyPlaylist delivery', () => {
       track('t3', 'Celeste'),
     ]);
     expect(result.kind).toBe('playlist');
+    expect(result.id).toBe('p1');
     expect(result.url).toBe('https://open.spotify.com/playlist/p1');
     expect(result.name).toMatch(/^Game soundtracks — /);
     expect(vi.mocked(createPlaylist)).toHaveBeenCalledWith(
