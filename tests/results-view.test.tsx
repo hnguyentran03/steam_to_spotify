@@ -88,4 +88,67 @@ describe('ResultsView', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/Too many playlists/);
   });
+
+  async function createPlaylistWithToken() {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        url: 'https://open.spotify.com/playlist/p1',
+        name: 'Game soundtracks',
+        deleteToken: 'p1.abc123',
+      }),
+    } as unknown as Response);
+    render(<ResultsView tracks={tracks} onRestart={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Create Spotify playlist' }));
+    return screen.findByRole('button', { name: 'Delete playlist' });
+  }
+
+  it('deletes the playlist after a two-click confirm', async () => {
+    const deleteButton = await createPlaylistWithToken();
+    await userEvent.click(deleteButton);
+    // First click only arms the confirm — no request yet.
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true }),
+    } as unknown as Response);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete — are you sure?' }));
+
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const [url, init] = fetchMock.mock.calls[1];
+    expect(url).toBe('/api/spotify/playlist');
+    expect(init?.method).toBe('DELETE');
+    expect(JSON.parse(String(init?.body))).toEqual({ token: 'p1.abc123' });
+    expect(await screen.findByText('Playlist deleted.')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Game soundtracks' })).not.toBeInTheDocument();
+  });
+
+  it('offers a retry when the delete fails', async () => {
+    const deleteButton = await createPlaylistWithToken();
+    await userEvent.click(deleteButton);
+    fetchMock.mockResolvedValueOnce({
+      ok: false,
+      json: async () => ({ error: 'nope' }),
+    } as unknown as Response);
+    await userEvent.click(screen.getByRole('button', { name: 'Delete — are you sure?' }));
+
+    const retry = await screen.findByRole('button', { name: 'Delete failed — try again' });
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ ok: true }),
+    } as unknown as Response);
+    await userEvent.click(retry);
+    expect(await screen.findByText('Playlist deleted.')).toBeInTheDocument();
+  });
+
+  it('shows no delete button when the server sends no token', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ url: 'https://open.spotify.com/playlist/p1', name: 'Game soundtracks' }),
+    } as unknown as Response);
+    render(<ResultsView tracks={tracks} onRestart={vi.fn()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Create Spotify playlist' }));
+    await screen.findByRole('link', { name: 'Game soundtracks' });
+    expect(screen.queryByRole('button', { name: 'Delete playlist' })).not.toBeInTheDocument();
+  });
 });

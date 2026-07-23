@@ -23,10 +23,19 @@ function groupByAlbum(entries: Entry[]): { albumName: string; entries: Entry[] }
   return groups;
 }
 
+type DeletePhase = 'idle' | 'confirm' | 'busy' | 'failed';
+
 type PlaylistState =
   | { status: 'idle' }
   | { status: 'busy' }
-  | { status: 'done'; url: string; name: string }
+  | {
+      status: 'done';
+      url: string;
+      name: string;
+      deleteToken: string | null;
+      deletePhase: DeletePhase;
+    }
+  | { status: 'deleted' }
   | { status: 'failed'; message: string };
 
 export default function ResultsView({ tracks, onRestart }: Props) {
@@ -67,9 +76,38 @@ export default function ResultsView({ tracks, onRestart }: Props) {
         setPlaylist({ status: 'failed', message: data.error ?? 'Failed to create the playlist.' });
         return;
       }
-      setPlaylist({ status: 'done', url: data.url, name: data.name });
+      setPlaylist({
+        status: 'done',
+        url: data.url,
+        name: data.name,
+        deleteToken: typeof data.deleteToken === 'string' ? data.deleteToken : null,
+        deletePhase: 'idle',
+      });
     } catch {
       setPlaylist({ status: 'failed', message: 'Network error — please try again.' });
+    }
+  }
+
+  async function deletePlaylist() {
+    if (playlist.status !== 'done' || !playlist.deleteToken) return;
+    if (playlist.deletePhase === 'idle') {
+      setPlaylist({ ...playlist, deletePhase: 'confirm' });
+      return;
+    }
+    setPlaylist({ ...playlist, deletePhase: 'busy' });
+    try {
+      const res = await fetch('/api/spotify/playlist', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: playlist.deleteToken }),
+      });
+      if (!res.ok) {
+        setPlaylist({ ...playlist, deletePhase: 'failed' });
+        return;
+      }
+      setPlaylist({ status: 'deleted' });
+    } catch {
+      setPlaylist({ ...playlist, deletePhase: 'failed' });
     }
   }
 
@@ -135,17 +173,39 @@ export default function ResultsView({ tracks, onRestart }: Props) {
       </div>
 
       {playlist.status === 'done' && (
-        <p className="border-2 border-spotify/50 bg-spotify/10 px-3 py-2 text-sm">
-          Playlist created:{' '}
-          <a
-            href={playlist.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-spotify underline"
-          >
-            {playlist.name}
-          </a>{' '}
-          — anyone with the link can open or save it.
+        <p className="flex flex-wrap items-center gap-x-2 border-2 border-spotify/50 bg-spotify/10 px-3 py-2 text-sm">
+          <span>
+            Playlist created:{' '}
+            <a
+              href={playlist.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-spotify underline"
+            >
+              {playlist.name}
+            </a>{' '}
+            — anyone with the link can open or save it.
+          </span>
+          {playlist.deleteToken && (
+            <button
+              onClick={deletePlaylist}
+              disabled={playlist.deletePhase === 'busy'}
+              className="text-muted underline hover:text-red-300 disabled:opacity-40"
+            >
+              {playlist.deletePhase === 'confirm'
+                ? 'Delete — are you sure?'
+                : playlist.deletePhase === 'busy'
+                  ? 'Deleting…'
+                  : playlist.deletePhase === 'failed'
+                    ? 'Delete failed — try again'
+                    : 'Delete playlist'}
+            </button>
+          )}
+        </p>
+      )}
+      {playlist.status === 'deleted' && (
+        <p className="border-2 border-line bg-panel px-3 py-2 text-sm text-muted">
+          Playlist deleted.
         </p>
       )}
       {playlist.status === 'failed' && (
