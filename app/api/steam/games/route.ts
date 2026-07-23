@@ -58,6 +58,7 @@ export async function POST(req: Request) {
     return NextResponse.json({ games });
   } catch (err) {
     if (err instanceof SteamError) {
+      if (err.code === 'UPSTREAM') console.error('steam/games upstream error:', err.message);
       const { status, error } = ERROR_RESPONSES[err.code];
       const message =
         err.code === 'NO_QUALIFYING'

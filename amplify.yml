@@ -9,6 +9,8 @@ frontend:
         - npm ci --cache .npm --prefer-offline
     build:
       commands:
+        # Amplify env vars are build-time only; Next.js SSR reads these at runtime.
+        - env | grep -e STEAM_API_KEY -e SPOTIFY_CLIENT_ID -e SPOTIFY_CLIENT_SECRET -e SPOTIFY_REFRESH_TOKEN >> .env.production
         - npm run build
   artifacts:
     baseDirectory: .next
